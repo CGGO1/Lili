@@ -1,0 +1,29 @@
+cluster.name: lili-elasticsearch
+node.name: lili-es-node
+network.host: 0.0.0.0
+http.port: 9200
+transport.port: 9300
+discovery.type: single-node
+
+# 安全配置 (开发环境关闭)
+xpack.security.enabled: false
+xpack.security.enrollment.enabled: false
+xpack.security.http.ssl.enabled: false
+xpack.security.transport.ssl.enabled: false
+
+# 跨域 (开发环境允许)
+http.cors.enabled: true
+http.cors.allow-origin: "*"
+
+# 内存锁定
+bootstrap.memory_lock: true
+
+# 索引设置
+action.destructive_requires_name: true
+
+# 路径配置
+path.data: /usr/share/elasticsearch/data
+path.logs: /usr/share/elasticsearch/logs
+
+# 日志
+logger.level: INFO

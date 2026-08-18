@@ -1,0 +1,146 @@
+# ==========================================================
+# lili-metrics-service —— 本地兜底配置
+# ----------------------------------------------------------
+# 本文件只是「Nacos 不可用时的默认值」。走 bootstrap.yml 引导后，
+# Nacos 中 lili-common.yaml / lili-datasource.yaml / lili-metrics-service.yaml
+# 的同名键会覆盖这里的值。
+#
+# 职责：token 用量统计、问答调用计量。
+# 依赖组件：PostgreSQL、Redis、RabbitMQ（消费用量事件）。
+# 不依赖：MinIO、Elasticsearch、Milvus、大模型（POM 中也未引入 lili-engine）。
+# ==========================================================
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:10060}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:lili_db}
+    username: ${DB_USERNAME:lili}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      # 微服务拆分后连接池按服务独立，单服务不再需要单体时代的大池子
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: 2
+      connection-timeout: 30000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lili}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2000ms
+          multiplier: 2.0
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: true
+      logic-not-delete-value: false
+  # XML 实际位于 src/main/resources/mappers/，路径必须与目录名一致
+  mapper-locations: classpath*:/mappers/**/*.xml
+
+lili:
+  rag:
+    # 监控中心：依赖的中间件连接信息（Nacos 同名键可覆盖）。后端以 docker profile 跑在宿主机，
+    # 故默认走 localhost + docker 端口映射。
+    monitor:
+      postgresql-endpoint: ${DB_HOST:localhost}:${DB_PORT:5432}
+      redis-endpoint: ${REDIS_HOST:localhost}:${REDIS_PORT:6379}
+      elasticsearch:
+        url: http://${ES_HOST:localhost}:${ES_PORT:9200}
+      rabbitmq:
+        url: http://${RABBITMQ_HOST:localhost}:15672
+        username: ${RABBITMQ_USERNAME:lili}
+        password: ${RABBITMQ_PASSWORD:}
+      nacos:
+        url: http://${NACOS_HOST:localhost}:${NACOS_PORT:8848}
+      tei:
+        embedding: http://${TEI_EMBEDDING_HOST:localhost}:${TEI_EMBEDDING_PORT:8081}
+        reranker: http://${TEI_RERANKER_HOST:localhost}:${TEI_RERANKER_PORT:8082}
+      minio:
+        app: http://${MINIO_APP_HOST:localhost}:${MINIO_APP_PORT:9000}
+        internal: http://${MINIO_INTERNAL_HOST:localhost}:${MINIO_INTERNAL_PORT:19000}
+      milvus:
+        host: ${MILVUS_HOST:localhost}
+        port: ${MILVUS_PORT:19530}
+    auth:
+      # 所有服务共用同一把密钥做本地 JWT 校验，避免每个请求回访 identity-service
+      jwt-secret: ${LILI_RAG_JWT_SECRET:}
+      issuer: lili-rag
+      access-token-expire-minutes: 30
+      refresh-token-expire-days: 14
+      refresh-cookie-name: LILI_RAG_REFRESH_TOKEN
+      # 生产启用 HTTPS 后设为 true（见 docker/.env 的 LILI_RAG_REFRESH_COOKIE_SECURE）
+      refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
+
+feign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 15000
+        loggerLevel: basic
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 60
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 20s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

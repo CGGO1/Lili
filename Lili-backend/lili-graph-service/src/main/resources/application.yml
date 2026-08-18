@@ -1,0 +1,119 @@
+# ==========================================================
+# lili-graph-service —— 本地兜底配置
+# 职责：知识图谱实体/关系的读写与可视化数据输出。
+# 依赖：Neo4j（HTTP 事务 API，无需 Java Driver）、PostgreSQL、Redis、Nacos。
+# ==========================================================
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:10070}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:lili_db}
+    username: ${DB_USERNAME:lili}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: 2
+      connection-timeout: 30000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lili}
+    password: ${RABBITMQ_PASSWORD:}
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: true
+      logic-not-delete-value: false
+  mapper-locations: classpath*:/mappers/**/*.xml
+
+lili:
+  rag:
+    auth:
+      jwt-secret: ${LILI_RAG_JWT_SECRET:}
+      issuer: lili-rag
+      access-token-expire-minutes: 30
+      refresh-token-expire-days: 14
+      refresh-cookie-name: LILI_RAG_REFRESH_TOKEN
+      # 生产启用 HTTPS 后设为 true（见 docker/.env 的 LILI_RAG_REFRESH_COOKIE_SECURE）
+      refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
+    # 知识图谱：Neo4j 连接（后端以 docker profile 跑在宿主机，走 localhost 映射端口）
+    neo4j:
+      uri: ${NEO4J_URI:http://localhost:7474}
+      username: ${NEO4J_USERNAME:neo4j}
+      password: ${NEO4J_PASSWORD:lilineo4j}
+      database: ${NEO4J_DATABASE:neo4j}
+
+  # 知识图谱 LLM 抽取（智谱 GLM，复用 ZHIPU_API_KEY）
+  graph:
+    llm:
+      enabled: ${GRAPH_LLM_ENABLED:true}
+      base-url: ${GRAPH_LLM_BASE_URL:https://open.bigmodel.cn/api/paas}
+      api-key: ${ZHIPU_API_KEY:}
+      model: ${GRAPH_LLM_MODEL:glm-4.7}
+
+feign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 15000
+        loggerLevel: basic
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 60
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 20s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

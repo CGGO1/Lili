@@ -1,0 +1,230 @@
+# ==========================================================
+# lili-gateway —— 本地兜底配置
+# ----------------------------------------------------------
+# 网关监听 10000，是后端唯一对外暴露的端口。
+# 所有业务服务只监听内网，由 Nginx → Gateway → 业务服务 三级转发。
+#
+# 注意：Spring Cloud 2025.0.0 起 Gateway 配置前缀从 spring.cloud.gateway.* 迁移为
+# spring.cloud.gateway.server.webflux.*，旧前缀已废弃但 properties-migrator 兼容。
+# ==========================================================
+
+server:
+  port: ${SERVER_PORT:10000}
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3s
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 0
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # 开启 X-Forwarded-* / Forwarded 头解析，方便业务服务拿到真实 Scheme/Host/Port。
+          # 生产环境应把 trusted-proxies 收窄到 Nginx/SLB 的内网 CIDR。
+          forwarded:
+            enabled: true
+            trusted-proxies: ${GATEWAY_TRUSTED_PROXIES:10\\..*|172\\.(1[6-9]|2[0-9]|3[01])\\..*|192\\.168\\..*|127\\.0\\.0\\.1|0:0:0:0:0:0:0:1}
+
+          # 全局响应式 HTTP 客户端超时。文件上传走 /api/documents/**、/api/files/**，
+          # 默认 120s 足够 200MB 内网传输；SSE 问答路由本身不设置响应体转换，网关会流式透传。
+          httpclient:
+            connect-timeout: ${GATEWAY_CONNECT_TIMEOUT:5000}
+            response-timeout: ${GATEWAY_RESPONSE_TIMEOUT:120s}
+            pool:
+              type: ELASTIC
+              max-connections: ${GATEWAY_MAX_CONNECTIONS:2048}
+
+          # 跨域统一在网关层处理，业务服务无需重复配置。
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins: ${GATEWAY_CORS_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://192.168.1.100:5173}
+                allowed-methods: GET,POST,PUT,DELETE,PATCH,OPTIONS
+                allowed-headers: "*"
+                allow-credentials: true
+                max-age: 3600
+
+          # 路由顺序非常重要：越具体的断言越靠前。
+          # 权重号(order)越小优先级越高。
+          routes:
+            # -----------------------------------------------------------------
+            # 0. 内部接口：绝对禁止从公网访问，直接返回 404（而不是 403，避免信息泄露）
+            #    InternalApiGuardFilter 也会做同样的事；路由层兜底双重保险。
+            # -----------------------------------------------------------------
+            - id: internal-forbidden
+              uri: no://op
+              order: -100
+              predicates:
+                - Path=/internal/**
+              filters:
+                - SetStatus=404
+
+            # -----------------------------------------------------------------
+            # 1. 与 identity 冲突的更具体路径，优先路由到 qa-service
+            # -----------------------------------------------------------------
+            - id: qa-group-chat
+              uri: lb://lili-qa-service
+              order: -50
+              predicates:
+                - Path=/api/groups/*/chat/**
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    key-resolver: "#{@userKeyResolver}"
+
+            # -----------------------------------------------------------------
+            # 2. 与 identity 的 /api/admin/** 冲突的更具体路径，优先路由到 metrics-service
+            # -----------------------------------------------------------------
+            - id: metrics-admin
+              uri: lb://lili-metrics-service
+              order: -40
+              predicates:
+                - Path=/api/admin/metrics/**
+
+            # -----------------------------------------------------------------
+            # 2.1 监控中心（中间件/向量/Agent/匹配度），同属 metrics-service
+            # -----------------------------------------------------------------
+            - id: monitor-admin
+              uri: lb://lili-metrics-service
+              order: -39
+              predicates:
+                - Path=/api/admin/monitor/**
+
+            # -----------------------------------------------------------------
+            # 2.2 知识图谱服务
+            # -----------------------------------------------------------------
+            - id: graph-service
+              uri: lb://lili-graph-service
+              order: -38
+              predicates:
+                - Path=/api/graph/**
+
+            # -----------------------------------------------------------------
+            # 2.5 登录接口：未登录按 IP 限流，防密码爆破（应用层还有账号锁定兜底）
+            # -----------------------------------------------------------------
+            - id: identity-login
+              uri: lb://lili-identity-service
+              order: -35
+              predicates:
+                - Path=/api/auth/login
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 1
+                    redis-rate-limiter.burstCapacity: 3
+                    key-resolver: "#{@userKeyResolver}"
+
+            # -----------------------------------------------------------------
+            # 3. 问答与助手（除 /api/groups/*/chat 已提前匹配）
+            # -----------------------------------------------------------------
+            - id: qa-routes
+              uri: lb://lili-qa-service
+              order: 0
+              predicates:
+                - Path=/api/assistant/**,/api/assistant/sessions/**,/api/chat/**,/api/qa/**,/api/qa/records/**,/api/qa/sessions/**
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    key-resolver: "#{@userKeyResolver}"
+
+            # -----------------------------------------------------------------
+            # -----------------------------------------------------------------
+            # 3.5 OCR 识别（lili-qa-service）
+            # -----------------------------------------------------------------
+            - id: ocr-routes
+              uri: lb://lili-qa-service
+              order: -45
+              predicates:
+                - Path=/api/ocr/**
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 5
+                    redis-rate-limiter.burstCapacity: 10
+                    key-resolver: "#{@userKeyResolver}"
+            # 4. 文档 / 文件上传下载
+            # -----------------------------------------------------------------
+            - id: knowledge-routes
+              uri: lb://lili-knowledge-service
+              order: 0
+              predicates:
+                - Path=/api/documents/**,/api/files/**
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 2
+                    redis-rate-limiter.burstCapacity: 4
+                    key-resolver: "#{@userKeyResolver}"
+
+            # -----------------------------------------------------------------
+            # 5. 身份认证 / 用户 / 群组 / 邀请（除 /api/groups/*/chat 已提前匹配）
+            # -----------------------------------------------------------------
+            - id: identity-routes
+              uri: lb://lili-identity-service
+              order: 0
+              predicates:
+                - Path=/api/account/**,/api/admin/users/**,/api/auth/**,/api/groups/**,/api/invitations/**
+              filters:
+                - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+                - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+                - name: RequestRateLimiter
+                  args:
+                    redis-rate-limiter.replenishRate: 10
+                    redis-rate-limiter.burstCapacity: 20
+                    key-resolver: "#{@userKeyResolver}"
+
+          # 默认过滤器：打印基本路由日志，便于排查
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin, RETAIN_FIRST
+            - DedupeResponseHeader=Access-Control-Allow-Credentials, RETAIN_FIRST
+            # 安全响应头：防 MIME 嗅探 / 点击劫持 / 信息泄露
+            - AddResponseHeader=X-Content-Type-Options, nosniff
+            - AddResponseHeader=X-Frame-Options, DENY
+            - AddResponseHeader=Referrer-Policy, no-referrer
+            - AddResponseHeader=X-XSS-Protection, 0
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      access: read-only
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+
+logging:
+  level:
+    org.springframework.cloud.gateway.server.webflux: ${GATEWAY_LOG_LEVEL:INFO}
+    reactor.netty: ${REACTOR_NETTY_LOG_LEVEL:INFO}

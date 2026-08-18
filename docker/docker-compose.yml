@@ -1,0 +1,538 @@
+# ============================================================
+#  Lili AI Knowledge Base — 基础设施 Docker Compose
+#  技术栈: Milvus + bge-m3 + SpringAI + PostgreSQL + MinIO
+#         + ES + Redis + bge-reranker-v2-m3 + Micrometer
+#         + Prometheus + Grafana + DeepSeek API
+#         + SpringBoot + SpringCloud + MyBatis-Plus
+#         + RabbitMQ + Nacos + Nginx
+#
+#  使用方式:
+#    cp .env.example .env   # 编辑填入实际值
+#    docker compose up -d
+#    # 首次启动后执行初始化脚本:
+#    bash init-once.sh
+#
+#  硬件要求: CPU ≥8核 / RAM ≥16G / GPU ≥6G (Turing+)
+#  当前机器: i5-12400F(12核) / 32GB RAM / GTX1660 SUPER 6GB
+# ============================================================
+
+services:
+
+  # ==================== 数据库层 ====================
+
+  # 纯业务库：向量数据全部由 Milvus 承担，无需 pgvector 扩展镜像
+  postgresql:
+    image: postgres:16-alpine
+    container_name: lili-postgres
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lili}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD 必须在 docker/.env 中设置}
+      POSTGRES_DB: ${POSTGRES_DB:-lili_db}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lili} -d ${POSTGRES_DB:-lili_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+  # ==================== 向量数据库 ====================
+  # Milvus standalone (内含 etcd + 内部 MinIO)
+  milvus-standalone:
+    # 版本锁定：与 milvus-sdk-java 2.5.8 对齐，避免 latest 漂移导致兼容性问题；
+    # 已有部署如需保持其他版本，可在 .env 中设置 MILVUS_IMAGE
+    image: ${MILVUS_IMAGE:-milvusdb/milvus:v2.5.8}
+    container_name: lili-milvus
+    restart: unless-stopped
+    command: ["milvus", "run", "standalone"]
+    security_opt:
+      - seccomp:unconfined
+    environment:
+      ETCD_ENDPOINTS: etcd:2379
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      MINIO_ADDRESS: minio:9000
+      # 对齐 lili-minio-internal 的 root 凭证（由 docker/.env 的 MINIO_INTERNAL_USER/PASSWORD 提供）。
+      # 缺失时 Milvus 用默认 minioadmin/minioadmin 连内部 MinIO，导致 bucket 鉴权签名失败、
+      # querynode/datanode/proxy/streamingnode 卡在 StandBy，集群永不健康。
+      MINIO_ACCESS_KEY_ID: ${MINIO_INTERNAL_USER:-minioadmin}
+      MINIO_SECRET_ACCESS_KEY: ${MINIO_INTERNAL_PASSWORD:?MINIO_INTERNAL_PASSWORD 必须在 docker/.env 中设置}
+      COMMON_STORAGETYPE: remote
+    ports:
+      - "127.0.0.1:${MILVUS_PORT:-19530}:19530"   # gRPC
+      - "127.0.0.1:${MILVUS_METRICS_PORT:-9091}:9091"  # metrics
+    volumes:
+      - milvus-data:/var/lib/milvus
+    depends_on:
+      etcd:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.5.19
+    container_name: lili-etcd
+    restart: unless-stopped
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "4294967296"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    volumes:
+      - milvus-data:/etcd
+    command: >
+      etcd
+      -advertise-client-urls=http://0.0.0.0:2379
+      -listen-client-urls=http://0.0.0.0:2379
+      --data-dir /etcd
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lili-net
+
+  minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    container_name: lili-minio-internal
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${MINIO_INTERNAL_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_INTERNAL_PASSWORD:?MINIO_INTERNAL_PASSWORD 必须在 docker/.env 中设置}
+    ports:
+      - "127.0.0.1:${MINIO_INTERNAL_API:-19000}:9000"
+      - "127.0.0.1:${MINIO_INTERNAL_CONSOLE:-19001}:9001"
+    volumes:
+      - milvus-data:/minio_data
+    command: minio server /minio_data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lili-net
+
+  # ==================== 应用对象存储 (独立于 Milvus 内部) ====================
+
+  app-minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
+    container_name: lili-minio-app
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: ${APP_MINIO_ROOT_USER:-lili_minio}
+      MINIO_ROOT_PASSWORD: ${APP_MINIO_ROOT_PASSWORD:?APP_MINIO_ROOT_PASSWORD 必须在 docker/.env 中设置}
+    ports:
+      - "127.0.0.1:${APP_MINIO_API:-9000}:9000"
+      - "127.0.0.1:${APP_MINIO_CONSOLE:-9001}:9001"
+    volumes:
+      - minio-data:/data
+    command: minio server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ==================== 缓存 ====================
+
+  redis:
+    image: redis:7.4-alpine
+    container_name: lili-redis
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 docker/.env 中设置}
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:?REDIS_PASSWORD 必须在 docker/.env 中设置}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ==================== 全文检索 ====================
+
+  elasticsearch:
+    image: lili-es-ik:8.17.0
+    container_name: lili-elasticsearch
+    restart: unless-stopped
+    ports:
+      # 安全加固：仅绑定本机回环地址，局域网无法直连 ES；后端（宿主机/容器）仍可访问。
+      # 局域网用户访问知识库走 Nginx(80)/网关(10000)，不直连 ES。
+      - "127.0.0.1:${ES_PORT:-9200}:9200"
+      - "127.0.0.1:${ES_TRANSPORT_PORT:-9300}:9300"
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: false
+      xpack.security.enrollment.enabled: false
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+      bootstrap.memory_lock: "true"
+    volumes:
+      - elasticsearch-data:/usr/share/elasticsearch/data
+      - ./es/config/elasticsearch.yml:/usr/share/elasticsearch/config/elasticsearch.yml:ro
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9200/_cluster/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+
+  kibana:
+    image: kibana:8.17.0
+    container_name: lili-kibana
+    restart: unless-stopped
+    ports:
+      # 安全加固：仅本机回环地址可达（Kibana 控制台不需要暴露给局域网）
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      SERVER_NAME: lili-kibana
+      I18N_LOCALE: zh-CN
+      # 默认 512M 限制下 Node.js 启动会 OOM（JavaScript heap out of memory），调大堆内存
+      NODE_OPTIONS: --max-old-space-size=1024
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+
+  # ==================== 消息队列 ====================
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: lili-rabbitmq
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${RABBITMQ_AMQP_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MGMT_PORT:-15672}:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-lili}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD 必须在 docker/.env 中设置}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ==================== 注册中心 & 配置中心 ====================
+
+  nacos:
+    image: nacos/nacos-server:v2.5.3
+    container_name: lili-nacos
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NACOS_PORT:-8848}:8848"
+      - "127.0.0.1:${NACOS_GRPC_PORT:-9848}:9848"
+      - "127.0.0.1:${NACOS_GRPC2_PORT:-9849}:9849"
+    environment:
+      MODE: standalone
+      # 使用 Nacos 内置 Derby 作为配置/服务注册元数据库（自包含，无需外部 MySQL）。
+      # 此前依赖宿主机 MySQL (host.docker.internal:3306)，但本机未安装且 mysql:8.0 镜像拉取失败，
+      # 导致 Nacos 崩溃循环。改用 Derby 后 docker compose up -d 开箱即用。
+      # 如需持久化到 MySQL，可改回 SPRING_DATASOURCE_PLATFORM: mysql 并配置 MYSQL_SERVICE_*。
+      NACOS_AUTH_ENABLE: true
+      NACOS_AUTH_TOKEN: ${NACOS_AUTH_TOKEN:?NACOS_AUTH_TOKEN 必须在 docker/.env 中设置}
+      NACOS_AUTH_IDENTITY_KEY: serverIdentity
+      NACOS_AUTH_IDENTITY_VALUE: security
+      JVM_XMS: 512m
+      JVM_XMX: 1024m
+      JVM_XMN: 256m
+    volumes:
+      - nacos-logs:/home/nacos/logs
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8848/nacos/v1/console/health/liveness"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+    networks:
+      - lili-net
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    deploy:
+      resources:
+        limits:
+          memory: 1.5G
+
+  # ==================== Embedding 模型服务 (GPU) ====================
+  # bge-m3 — 多语言多粒度 embedding，输出维度 1024
+  # 使用 TEI turing 镜像，针对 GTX 1660 SUPER (Turing TU116) 优化
+  # 显存占用约 2.5~3.5 GB / 6GB
+
+  tei-embedding:
+    image: ghcr.io/huggingface/text-embeddings-inference:turing-1.8
+    container_name: lili-tei-embedding
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${TEI_EMBEDDING_PORT:-8081}:80"
+    volumes:
+      - teidata:/data
+    environment:
+      # 直接指向 teidata 卷内的本地模型目录，完全跳过联网下载。
+      # 原因：国内无法直连 huggingface.co；而 hf-mirror 镜像站在 307 重定向后
+      #      不返回 Content-Range 头，TEI 下载器强依赖该头，会报
+      #      "Header content-range is missing" 并无限重启。
+      # 模型权重由 docker/download-models.sh 从 ModelScope 预先拉取并写入卷。
+      MODEL_ID: ${TEI_EMBEDDING_MODEL:-/data/bge-m3}
+      # bge-m3 默认维度 1024，可按需缩减以节省存储和检索延迟
+      # EMBEDDING_DENSE_DIMENSIONS: "768"  # 可选：降维到 768
+      HUGGINGFACE_HUB_CACHE: /data
+      # 显存约束：bge-m3 是 XLM-RoBERTa-large，warmup 会按 MAX_BATCH_TOKENS 预分配显存，
+      # attention 显存随序列长度平方增长。在 6GB 卡上设 16384 会直接
+      # CUDA_ERROR_OUT_OF_MEMORY（即便 nvidia-smi 显示仍有空闲）。
+      # 8192 = bge-m3 单条最大长度，既不损失能力，又能与 reranker 共存于 6GB。
+      MAX_BATCH_TOKENS: "8192"
+      MAX_CLIENT_BATCH_SIZE: "32"
+      TRUST_REMOTE_CODE: "1"
+    shm_size: '4g'
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:80/info"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - lili-net
+
+  # ==================== Reranker 模型服务 (GPU) ====================
+  # bge-reranker-v2-m3 — 多语言重排序模型
+  # 与 embedding 共享同一 GPU，显存占用约 1.5~2 GB
+  # 注意：两个容器共享 GPU 时需确保总显存 ≤ 6GB
+
+  tei-reranker:
+    image: ghcr.io/huggingface/text-embeddings-inference:turing-1.8
+    container_name: lili-tei-reranker
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${TEI_RERANKER_PORT:-8082}:80"
+    volumes:
+      - teidata:/data
+    environment:
+      # 同 tei-embedding：使用卷内本地模型，跳过联网下载（详见上方说明）
+      MODEL_ID: ${TEI_RERANKER_MODEL:-/data/bge-reranker-v2-m3}
+      HUGGINGFACE_HUB_CACHE: /data
+      # 与 embedding 共享同一张 6GB 卡，必须显式限制 batch 上限，
+      # 否则默认 16384 会在 warmup 阶段 CUDA_ERROR_OUT_OF_MEMORY。
+      # 不能再往下调：TEI 要求 max-batch-tokens >= 模型 max_input_length(8192)，
+      # 否则启动即报错，除非额外开 --auto-truncate 截断输入。
+      MAX_BATCH_TOKENS: "8192"
+      MAX_CONCURRENT_REQUESTS: "16"
+      TRUST_REMOTE_CODE: "1"
+    shm_size: '2g'
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:80/info"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+    networks:
+      - lili-net
+
+  # ==================== 监控栈 ====================
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    container_name: lili-prometheus
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=7d'
+      - '--web.enable-lifecycle'
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    container_name: lili-grafana
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD 必须在 docker/.env 中设置}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_INSTALL_PLUGINS: grafana-clock-panel,grafana-piechart-panel
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  # ==================== 反向代理 ====================
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: lili-nginx
+    restart: unless-stopped
+    ports:
+      - "${NGINX_HTTP_PORT:-80}:80"
+      - "${NGINX_HTTPS_PORT:-443}:443"
+    volumes:
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - nginx-certs:/etc/nginx/certs:ro
+    depends_on:
+      - prometheus
+      - grafana
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+
+  # ==================== 图数据库（知识图谱） ====================
+  # Neo4j 社区版：承载知识图谱的实体与关系存储，供 graph-service 通过 Bolt 驱动读写。
+  neo4j:
+    image: neo4j:5.26-community
+    container_name: lili-neo4j
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"   # HTTP 管理台（localhost:7474）
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"   # Bolt 驱动端口（后端 graph-service 连接）
+    environment:
+      # 账号固定 neo4j，密码从 docker/.env 的 NEO4J_PASSWORD 读取（缺省回退 lilineo4j）
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:-lilineo4j}
+      NEO4J_PLUGINS: '["apoc"]'
+      NEO4J_dbms_security_auth__minimum__password__length: "6"
+      NEO4J_dbms_memory_heap_initial__size: 512m
+      NEO4J_dbms_memory_heap_max__size: 1G
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:7474 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - lili-net
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+
+# ==================== 网络与卷 ====================
+
+networks:
+  lili-net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/16
+
+volumes:
+  postgres-data:
+  milvus-data:
+  minio-data:
+  redis-data:
+  rabbitmq-data:
+  nacos-logs:
+  nacos-data:
+  elasticsearch-data:
+  prometheus-data:
+  grafana-data:
+  nginx-certs:
+  neo4j-data:
+  # 模型权重卷：由 download-models.sh 预先写入，独立命名（不随项目名加前缀），
+  # 避免清理/重建项目后重复下载 4GB+ 模型。
+  teidata:
+    external: true

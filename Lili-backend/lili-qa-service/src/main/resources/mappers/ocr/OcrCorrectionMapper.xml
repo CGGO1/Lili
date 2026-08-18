@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.ocr.mapper.OcrCorrectionMapper">
+
+    <resultMap id="entityMap" type="com.lili.rag.ocr.model.entity.OcrCorrectionEntity">
+        <id property="id" column="id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="userId" column="user_id"/>
+        <result property="correctedData" column="corrected_data"/>
+        <result property="correctionNote" column="correction_note"/>
+        <result property="usedAsExample" column="used_as_example"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.lili.rag.ocr.model.entity.OcrCorrectionEntity"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO ocr_corrections (task_id, user_id, corrected_data, correction_note,
+                                     used_as_example, created_at)
+        VALUES (#{taskId}, #{userId}, #{correctedData}, #{correctionNote},
+                #{usedAsExample}, now())
+    </insert>
+
+    <select id="selectByTaskId" resultMap="entityMap">
+        SELECT id, task_id, user_id, corrected_data, correction_note,
+               used_as_example, created_at
+        FROM ocr_corrections WHERE task_id = #{taskId} ORDER BY id ASC
+    </select>
+
+    <select id="selectRecentExamples" resultMap="entityMap">
+        SELECT id, task_id, user_id, corrected_data, correction_note,
+               used_as_example, created_at
+        FROM ocr_corrections
+        WHERE used_as_example = TRUE
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

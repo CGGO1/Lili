@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.ocr.mapper.OcrFieldDefMapper">
+
+    <resultMap id="entityMap" type="com.lili.rag.ocr.model.entity.OcrFieldDefEntity">
+        <id property="id" column="id"/>
+        <result property="recogTypeId" column="recog_type_id"/>
+        <result property="fieldCode" column="field_code"/>
+        <result property="fieldName" column="field_name"/>
+        <result property="fieldType" column="field_type"/>
+        <result property="fieldDesc" column="field_desc"/>
+        <result property="enumValues" column="enum_values"/>
+        <result property="unit" column="unit"/>
+        <result property="required" column="required"/>
+        <result property="parentId" column="parent_id"/>
+        <result property="sortOrder" column="sort_order"/>
+        <result property="systemLocked" column="system_locked"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <select id="selectByRecogTypeId" resultMap="entityMap">
+        SELECT id, recog_type_id, field_code, field_name, field_type, field_desc,
+               enum_values, unit, required, parent_id, sort_order, system_locked,
+               created_at, updated_at
+        FROM ocr_field_defs
+        WHERE recog_type_id = #{recogTypeId}
+        ORDER BY sort_order ASC, id ASC
+    </select>
+</mapper>

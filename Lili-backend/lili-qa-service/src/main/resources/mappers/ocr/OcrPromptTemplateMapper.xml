@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.ocr.mapper.OcrPromptTemplateMapper">
+
+    <resultMap id="entityMap" type="com.lili.rag.ocr.model.entity.OcrPromptTemplateEntity">
+        <id property="id" column="id"/>
+        <result property="recogTypeId" column="recog_type_id"/>
+        <result property="schemaId" column="schema_id"/>
+        <result property="templateCode" column="template_code"/>
+        <result property="templateName" column="template_name"/>
+        <result property="preamble" column="preamble"/>
+        <result property="rules" column="rules"/>
+        <result property="version" column="version"/>
+        <result property="isDefault" column="is_default"/>
+        <result property="status" column="status"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <sql id="columns">
+        id, recog_type_id, schema_id, template_code, template_name, preamble,
+        rules, version, is_default, status, created_at, updated_at
+    </sql>
+
+    <select id="selectById" resultMap="entityMap">
+        SELECT <include refid="columns"/> FROM ocr_prompt_templates WHERE id = #{id}
+    </select>
+
+    <select id="selectDefaultByRecogTypeId" resultMap="entityMap">
+        SELECT <include refid="columns"/> FROM ocr_prompt_templates
+        WHERE recog_type_id = #{recogTypeId} AND is_default = TRUE
+        ORDER BY version DESC LIMIT 1
+    </select>
+
+    <select id="selectByRecogTypeId" resultMap="entityMap">
+        SELECT <include refid="columns"/> FROM ocr_prompt_templates
+        WHERE recog_type_id = #{recogTypeId}
+        ORDER BY version DESC
+    </select>
+</mapper>

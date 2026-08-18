@@ -1,0 +1,160 @@
+# ==========================================================
+# lili-retrieval-service —— 本地兜底配置
+# ----------------------------------------------------------
+# 本文件只是「Nacos 不可用时的默认值」。走 bootstrap.yml 引导后，
+# Nacos 中 lili-common.yaml / lili-ai.yaml / lili-retrieval-service.yaml
+# 的同名键会覆盖这里的值。
+#
+# 职责：无状态混合检索 —— 向量召回 + BM25 召回 + 重排 + 证据装配。
+# 依赖组件：Redis、Milvus（向量）、Elasticsearch（BM25）、
+#           TEI bge-m3（查询向量化）、TEI bge-reranker（重排）、DeepSeek（查询改写/规划）。
+# 不依赖：PostgreSQL、RabbitMQ、MinIO —— 切片正文与文档元数据一律经 Feign
+#         向 lili-ingestion-service / lili-knowledge-service 取。
+# ==========================================================
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:10040}
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+  # retrieval 通过 lili-api 的 LiliMqConfiguration 使用 RabbitMQ（ingestionRabbitTemplate 发布入库任务），
+  # 因此必须提供有效凭证；否则 ConnectionFactory 用默认 guest 连 broker 被拒，启动失败。
+  # 与 Nacos lili-common.yaml 保持一致，作为 Nacos 不可用时的兜底值。
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lili}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:/}
+  ai:
+    model:
+      # QueryPlanningService 需要对话模型做查询规划/改写，因此保留 openai(=智谱 GLM)
+      chat: openai
+    openai:
+      api-key: ${ZHIPU_API_KEY:}
+      # 智谱 OpenAI 兼容端点：base-url + Spring AI 默认拼的 /v1/chat/completions
+      base-url: https://open.bigmodel.cn/api/paas
+      chat:
+        completions-path: /v4/chat/completions
+        options:
+          model: glm-4.7
+          # 查询改写只需要短输出，压低 token 上限省成本；同时关闭思考链提速
+          max-tokens: 512
+          extra-body:
+            thinking:
+              type: disabled
+    vectorstore:
+      milvus:
+        host: ${MILVUS_HOST:localhost}
+        port: ${MILVUS_PORT:19530}
+        database-name: default
+        collection-name: lili_document_chunks
+        # 必须与 bge-m3 的输出维度一致
+        embedding-dimension: 1024
+        index-type: IVF_FLAT
+        metric-type: COSINE
+        # 检索侧只读，不建表；集合由 lili-ingestion-service 负责初始化
+        initialize-schema: false
+  autoconfigure:
+    # 注意：整个文件只能有一份 spring.autoconfigure.exclude，两类排除必须写在同一个列表里，
+    # 否则后出现的键会整体覆盖前一个，导致漏排。
+    exclude:
+      # (1) 本服务不连数据库，排除数据源自动配置，避免因缺少 url 而启动失败
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
+      - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
+      # (2) Embedding 由 lili-engine 的 EmbeddingModelConfiguration 显式指向本地 TEI(bge-m3)，
+      #     排除 OpenAI 的 embedding 自动配置，避免它拿 DeepSeek 的 base-url 去做向量化
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingOptionsConnectionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+
+lili:
+  rag:
+    auth:
+      # 所有服务共用同一把密钥做本地 JWT 校验，避免每个请求回访 identity-service
+      jwt-secret: ${LILI_RAG_JWT_SECRET:}
+      issuer: lili-rag
+      access-token-expire-minutes: 30
+      refresh-token-expire-days: 14
+      refresh-cookie-name: LILI_RAG_REFRESH_TOKEN
+      # 生产启用 HTTPS 后设为 true（见 docker/.env 的 LILI_RAG_REFRESH_COOKIE_SECURE）
+      refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
+    rerank:
+      # HybridChunkRetrievalService 读这个开关决定是否走 bge-reranker
+      enabled: ${RERANKER_ENABLED:true}
+  ai:
+    embedding:
+      tei-base-url: ${TEI_EMBEDDING_URL:http://localhost:8081}
+      model: BAAI/bge-m3
+    reranker:
+      tei-base-url: ${TEI_RERANKER_URL:http://localhost:8082}
+      model: BAAI/bge-reranker-v2-m3
+      # 送入重排的候选上限（向量召回 + BM25 召回合并去重后截断）
+      top-n: 30
+
+elasticsearch:
+  host: ${ES_HOST:localhost}
+  port: ${ES_PORT:9200}
+  scheme: ${ES_SCHEME:http}
+  index-name: lili_rag_document_chunks
+
+feign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 15000
+        loggerLevel: basic
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 60
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    configs:
+      default:
+        # 召回 + 重排串行执行本身较慢，超时放宽到 20s
+        timeoutDuration: 20s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

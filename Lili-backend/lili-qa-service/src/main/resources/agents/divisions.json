@@ -1,0 +1,10 @@
+{
+  "_note": "Lili Agent 部门目录。每个 division 对应一个业务领域，可被多个知识库组挂载。",
+  "divisions": {
+    "apparel-foreign-trade": {
+      "label": "服装外贸进出口制造业",
+      "icon": "Shirt",
+      "color": "#3B82F6"
+    }
+  }
+}

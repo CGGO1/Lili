@@ -1,0 +1,72 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    monitor: 'lili-monitor'
+
+# 告警规则文件 (可选)
+# rule_files:
+#   - "alert_rules.yml"
+
+scrape_configs:
+  # ---------- Prometheus 自身 ----------
+  - job_name: 'prometheus'
+    static_configs:
+      - targets: ['localhost:9090']
+
+  # ---------- Spring Boot Actuator (Micrometer) ----------
+  # 本地 IDE 跑后端时，7 个服务在宿主机端口 10000–10060；
+  # Prometheus 运行在 Docker 内，通过 host.docker.internal 访问宿主机。
+  - job_name: 'lili-backend'
+    metrics_path: '/actuator/prometheus'
+    static_configs:
+      - targets:
+          - 'host.docker.internal:10000'
+          - 'host.docker.internal:10010'
+          - 'host.docker.internal:10020'
+          - 'host.docker.internal:10030'
+          - 'host.docker.internal:10040'
+          - 'host.docker.internal:10050'
+          - 'host.docker.internal:10060'
+          - 'host.docker.internal:10070'
+        labels:
+          service: 'lili-backend'
+    scrape_interval: 10s
+
+  # ---------- Milvus ----------
+  - job_name: 'milvus'
+    static_configs:
+      - targets: ['milvus-standalone:9091']
+        labels:
+          service: 'milvus'
+
+  # ---------- Redis (需 redis-exporter，可选) ----------
+  # - job_name: 'redis'
+  #   static_configs:
+  #     - targets: ['redis-exporter:9121']
+
+  # ---------- Elasticsearch ----------
+  - job_name: 'elasticsearch'
+    metrics_path: '/_prometheus/metrics'
+    static_configs:
+      - targets: ['elasticsearch:9200']
+
+  # ---------- RabbitMQ ----------
+  - job_name: 'rabbitmq'
+    metrics_path: '/api/metrics'
+    basic_auth:
+      username: lili
+      password: （见 docker/.env 的 RABBITMQ_PASSWORD）
+    static_configs:
+      - targets: ['rabbitmq:15672']
+
+  # ---------- Nacos ----------
+  - job_name: 'nacos'
+    metrics_path: '/nacos/actuator/prometheus'
+    static_configs:
+      - targets: ['nacos:8848']
+
+  # ---------- Node Exporter (主机指标，可选) ----------
+  # - job_name: 'node'
+  #   static_configs:
+  #     - targets: ['node-exporter:9100']

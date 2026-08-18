@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.lili</groupId>
+        <artifactId>lili-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>lili-api</artifactId>
+    <name>lili-api</name>
+    <description>跨服务契约：Feign 客户端、DTO、共享领域实体、MQ 消息、降级实现</description>
+
+    <dependencies>
+        <dependency>
+            <groupId>com.lili</groupId>
+            <artifactId>lili-common</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-openfeign</artifactId>
+        </dependency>
+        <!--
+            lili-api 包含 FeignAuthRelayConfiguration（需要 HttpServletRequest / ServletRequestAttributes）、
+            MQ 消息与 RabbitAdmin 配置，因此必须直接引入 web 与 amqp starter。
+            这里不能依赖 lili-common 传递：common 为了兼容 gateway 把 web 等设为 optional。
+        -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-amqp</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.baomidou</groupId>
+            <artifactId>mybatis-plus-spring-boot3-starter</artifactId>
+            <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <scope>provided</scope>
+        </dependency>
+    </dependencies>
+</project>

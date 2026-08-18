@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.metrics.mapper.AgentUsageRecordMapper">
+
+    <select id="selectAgentSummary" resultType="com.lili.rag.metrics.monitor.model.vo.AgentSummaryVO">
+        SELECT
+            COUNT(*)                                                       AS totalCalls,
+            COUNT(CASE WHEN success = true THEN 1 END)                    AS successCalls,
+            COUNT(CASE WHEN success = false THEN 1 END)                   AS failedCalls,
+            COALESCE(AVG(latency_ms), 0)                                  AS avgLatencyMs,
+            COALESCE(SUM(tool_call_count), 0)                             AS totalToolCalls
+        FROM agent_usage_records
+        WHERE created_at &gt;= #{since}
+    </select>
+
+    <select id="selectAgentByToolMode" resultType="com.lili.rag.metrics.monitor.model.vo.AgentToolModeStatVO">
+        SELECT
+            tool_mode                                                      AS toolMode,
+            COUNT(*)                                                       AS calls,
+            COUNT(CASE WHEN success = true THEN 1 END)                    AS successCalls,
+            COALESCE(AVG(latency_ms), 0)                                  AS avgLatencyMs,
+            COALESCE(SUM(tool_call_count), 0)                             AS totalToolCalls
+        FROM agent_usage_records
+        WHERE created_at &gt;= #{since}
+        GROUP BY tool_mode
+        ORDER BY calls DESC
+    </select>
+
+    <select id="selectRecentAgentFailures" resultType="com.lili.rag.metrics.monitor.model.vo.AgentFailureVO">
+        SELECT
+            endpoint                                                       AS endpoint,
+            error_message                                                 AS errorMessage,
+            created_at                                                    AS occurredAt
+        FROM agent_usage_records
+        WHERE created_at &gt;= #{since}
+          AND success = false
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

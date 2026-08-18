@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.ocr.mapper.OcrTaskResultMapper">
+
+    <resultMap id="entityMap" type="com.lili.rag.ocr.model.entity.OcrTaskResultEntity">
+        <id property="id" column="id"/>
+        <result property="taskId" column="task_id"/>
+        <result property="modelId" column="model_id"/>
+        <result property="modelName" column="model_name"/>
+        <result property="resultData" column="result_data"/>
+        <result property="qualityScore" column="quality_score"/>
+        <result property="passed" column="passed"/>
+        <result property="issues" column="issues"/>
+        <result property="promptTokens" column="prompt_tokens"/>
+        <result property="completionTokens" column="completion_tokens"/>
+        <result property="totalTokens" column="total_tokens"/>
+        <result property="costAmount" column="cost_amount"/>
+        <result property="durationMs" column="duration_ms"/>
+        <result property="success" column="success"/>
+        <result property="errorMessage" column="error_message"/>
+        <result property="createdAt" column="created_at"/>
+    </resultMap>
+
+    <insert id="batchInsert" parameterType="list">
+        INSERT INTO ocr_task_results (task_id, model_id, model_name, result_data,
+                                      quality_score, passed, issues, prompt_tokens,
+                                      completion_tokens, total_tokens, cost_amount,
+                                      duration_ms, success, error_message, created_at)
+        VALUES
+        <foreach collection="list" item="r" separator=",">
+            (#{r.taskId}, #{r.modelId}, #{r.modelName}, #{r.resultData},
+             #{r.qualityScore}, #{r.passed}, #{r.issues}, #{r.promptTokens},
+             #{r.completionTokens}, #{r.totalTokens}, #{r.costAmount},
+             #{r.durationMs}, #{r.success}, #{r.errorMessage}, now())
+        </foreach>
+    </insert>
+
+    <select id="selectByTaskId" resultMap="entityMap">
+        SELECT id, task_id, model_id, model_name, result_data, quality_score,
+               passed, issues, prompt_tokens, completion_tokens, total_tokens,
+               cost_amount, duration_ms, success, error_message, created_at
+        FROM ocr_task_results WHERE task_id = #{taskId} ORDER BY id ASC
+    </select>
+</mapper>

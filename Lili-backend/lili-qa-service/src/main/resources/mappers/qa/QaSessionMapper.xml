@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.qa.mapper.QaSessionMapper">
+
+    <resultMap id="qaSessionEntityMap" type="com.lili.rag.qa.model.entity.QaSessionEntity">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="groupId" column="group_id"/>
+        <result property="title" column="title"/>
+        <result property="status" column="status"/>
+        <result property="lastMessageAt" column="last_message_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="com.lili.rag.qa.model.entity.QaSessionEntity"
+            useGeneratedKeys="true" keyProperty="id" keyColumn="id">
+        insert into qa_sessions (
+            user_id,
+            group_id,
+            title,
+            status,
+            last_message_at,
+            created_at,
+            updated_at
+        )
+        values (
+            #{userId},
+            #{groupId},
+            #{title},
+            #{status},
+            #{lastMessageAt},
+            #{createdAt},
+            #{updatedAt}
+        )
+    </insert>
+
+    <select id="selectByUserIdOrderByLastMessageAtDesc" resultMap="qaSessionEntityMap">
+        select id,
+               user_id,
+               group_id,
+               title,
+               status,
+               last_message_at,
+               created_at,
+               updated_at
+        from qa_sessions
+        where user_id = #{userId}
+          and status &lt;&gt; 'DELETED'
+        order by last_message_at desc nulls last, id desc
+    </select>
+
+    <select id="selectByIdAndUserId" resultMap="qaSessionEntityMap">
+        select id,
+               user_id,
+               group_id,
+               title,
+               status,
+               last_message_at,
+               created_at,
+               updated_at
+        from qa_sessions
+        where id = #{sessionId}
+          and user_id = #{userId}
+          and status &lt;&gt; 'DELETED'
+    </select>
+
+    <update id="updateLastMessageAt">
+        update qa_sessions
+        set last_message_at = #{lastMessageAt},
+            updated_at = #{lastMessageAt}
+        where id = #{sessionId}
+          and user_id = #{userId}
+          and status &lt;&gt; 'DELETED'
+    </update>
+
+    <update id="updateTitle">
+        update qa_sessions
+        set title = #{title},
+            updated_at = #{updatedAt}
+        where id = #{sessionId}
+          and user_id = #{userId}
+          and status &lt;&gt; 'DELETED'
+    </update>
+
+    <delete id="deleteByIdAndUserId">
+        delete from qa_sessions
+        where id = #{sessionId}
+          and user_id = #{userId}
+    </delete>
+
+    <delete id="deleteByGroupId">
+        delete from qa_sessions
+        where group_id = #{groupId}
+    </delete>
+
+</mapper>

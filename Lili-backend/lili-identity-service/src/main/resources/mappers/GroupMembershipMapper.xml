@@ -1,0 +1,329 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.group.mapper.GroupMembershipMapper">
+
+
+
+
+    <select id="selectAllGroups" resultType="map">
+        select g.id as "groupId",
+               g.group_code as "groupCode",
+               g.group_name as "groupName",
+               g.description as "description",
+               g.created_at as "createdAt",
+               'OWNER' as "role",
+               g.is_public as "isPublic",
+               (select count(1) from group_join_requests gjr where gjr.group_id = g.id and gjr.status = 'PENDING') as "pendingRequestCount",
+               (select count(1) from group_memberships gm2 where gm2.group_id = g.id) as "memberCount",
+               (select count(1) from documents d where d.group_id = g.id and d.deleted = false) as "documentCount"
+        from groups g
+        where g.status = 'ACTIVE'
+        order by g.id
+    </select>
+
+    <select id="selectOwnedGroupsByUserId" resultType="map">
+        select g.id as "groupId",
+               g.group_code as "groupCode",
+               g.group_name as "groupName",
+               g.description as "description",
+               g.created_at as "createdAt",
+               'OWNER' as "role",
+               g.is_public as "isPublic",
+               (select count(1) from group_join_requests gjr where gjr.group_id = g.id and gjr.status = 'PENDING') as "pendingRequestCount",
+               (select count(1) from group_memberships gm2 where gm2.group_id = g.id) as "memberCount",
+               (select count(1) from documents d where d.group_id = g.id and d.deleted = false) as "documentCount"
+        from groups g
+        where g.owner_user_id = #{userId}
+          and g.status = 'ACTIVE'
+        order by g.id
+    </select>
+
+    <select id="selectJoinedGroupsByUserId" resultType="map">
+        select g.id as "groupId",
+               g.group_code as "groupCode",
+               g.group_name as "groupName",
+               g.description as "description",
+               g.created_at as "createdAt",
+               gm.role as "role",
+               g.is_public as "isPublic",
+               <!-- ADMIN/MEMBER 同样需要展示待审批加入申请数量，便于管理员及时处理 -->
+               (select count(1) from group_join_requests gjr where gjr.group_id = g.id and gjr.status = 'PENDING') as "pendingRequestCount",
+               (select count(1) from group_memberships gm2 where gm2.group_id = g.id) as "memberCount",
+               (select count(1) from documents d where d.group_id = g.id and d.deleted = false) as "documentCount"
+        from group_memberships gm
+                 inner join groups g on g.id = gm.group_id
+        where gm.user_id = #{userId}
+          <!-- 排除 OWNER（已由 selectOwnedGroupsByUserId 返回），其余角色（MEMBER/ADMIN）均视为「加入的群组」 -->
+          and gm.role != 'OWNER'
+          and g.status = 'ACTIVE'
+        order by g.id
+    </select>
+
+    <select id="selectPublicGroupsByUserId" resultType="map">
+        select g.id as "groupId",
+               g.group_code as "groupCode",
+               g.group_name as "groupName",
+               g.description as "description",
+               g.created_at as "createdAt",
+               COALESCE(gm.role, 'MEMBER') as "role",
+               g.is_public as "isPublic",
+               (select count(1) from group_join_requests gjr where gjr.group_id = g.id and gjr.status = 'PENDING') as "pendingRequestCount",
+               (select count(1) from group_memberships gm2 where gm2.group_id = g.id) as "memberCount",
+               (select count(1) from documents d where d.group_id = g.id and d.deleted = false) as "documentCount"
+        from groups g
+                 left join group_memberships gm on gm.group_id = g.id and gm.user_id = #{userId}
+        where g.is_public = true
+          and g.status = 'ACTIVE'
+          and gm.user_id is null
+        order by g.id
+    </select>
+
+    <select id="selectPublicFlag" resultType="boolean">
+        select g.is_public
+        from groups g
+        where g.id = #{groupId}
+          and g.status = 'ACTIVE'
+    </select>
+
+    <select id="selectPendingInvitationsByInviteeUserId" resultType="map">
+        select gi.id as "invitationId",
+               gi.group_id as "groupId",
+               g.group_code as "groupCode",
+               g.group_name as "groupName",
+               g.description as "description",
+               g.created_at as "createdAt",
+               gi.inviter_user_id as "inviterUserId",
+               u.display_name as "inviterDisplayName",
+               gi.status as "status"
+        from group_invitations gi
+                 inner join groups g on g.id = gi.group_id
+                 inner join users u on u.id = gi.inviter_user_id
+        where gi.invitee_user_id = #{inviteeUserId}
+          and gi.status = 'PENDING'
+          and g.status = 'ACTIVE'
+        order by gi.id
+    </select>
+
+    <select id="selectActiveMembershipRole" resultType="string">
+        select gm.role
+        from group_memberships gm
+        inner join groups g on g.id = gm.group_id
+        where gm.user_id = #{userId}
+          and gm.group_id = #{groupId}
+          and g.status = 'ACTIVE'
+    </select>
+
+    <select id="countActiveMembership" resultType="long">
+        select count(1)
+        from group_memberships gm
+        inner join groups g on g.id = gm.group_id
+        where gm.user_id = #{userId}
+          and gm.group_id = #{groupId}
+          and g.status = 'ACTIVE'
+    </select>
+
+    <select id="countMembershipByGroupIdAndUserId" resultType="long">
+        select count(1)
+        from group_memberships gm
+        inner join groups g on g.id = gm.group_id
+        where gm.group_id = #{groupId}
+          and gm.user_id = #{userId}
+          and g.status = 'ACTIVE'
+    </select>
+
+    <select id="countPendingInvitation" resultType="long">
+        select count(1)
+        from group_invitations
+        where group_id = #{groupId}
+          and invitee_user_id = #{inviteeUserId}
+          and status = 'PENDING'
+    </select>
+
+    <select id="countUserById" resultType="long">
+        select count(1)
+        from users
+        where id = #{userId}
+    </select>
+
+    <select id="insertGroupReturningId" resultType="long">
+        insert into groups (
+            group_code,
+            group_name,
+            description,
+            owner_user_id,
+            status,
+            created_at,
+            updated_at
+        )
+        values (
+            #{groupCode},
+            #{groupName},
+            #{description},
+            #{ownerUserId},
+            #{status},
+            now(),
+            now()
+        )
+        returning id
+    </select>
+
+    <insert id="insertMembership">
+        insert into group_memberships (
+            group_id,
+            user_id,
+            role,
+            created_at,
+            updated_at
+        )
+        values (
+            #{groupId},
+            #{userId},
+            #{role},
+            now(),
+            now()
+        )
+    </insert>
+
+    <insert id="insertPendingInvitation">
+        insert into group_invitations (
+            group_id,
+            inviter_user_id,
+            invitee_user_id,
+            role,
+            status,
+            created_at,
+            updated_at
+        )
+        values (
+            #{groupId},
+            #{inviterUserId},
+            #{inviteeUserId},
+            #{role},
+            #{status},
+            now(),
+            now()
+        )
+    </insert>
+
+    <select id="insertPendingInvitationReturningId" resultType="long">
+        insert into group_invitations (
+            group_id,
+            inviter_user_id,
+            invitee_user_id,
+            role,
+            status,
+            created_at,
+            updated_at
+        )
+        values (
+            #{groupId},
+            #{inviterUserId},
+            #{inviteeUserId},
+            #{role},
+            #{status},
+            now(),
+            now()
+        )
+        returning id
+    </select>
+
+    <select id="selectInvitationById" resultType="com.lili.rag.group.model.entity.GroupInvitation">
+        select gi.id, gi.group_id, gi.inviter_user_id, gi.invitee_user_id, gi.role, gi.status
+        from group_invitations gi
+        inner join groups g on g.id = gi.group_id
+        where gi.id = #{invitationId}
+          and g.status = 'ACTIVE'
+    </select>
+
+    <update id="updateInvitationStatus">
+        update group_invitations
+        set status = #{toStatus},
+            decided_at = now(),
+            updated_at = now()
+        where id = #{invitationId}
+          and status = #{fromStatus}
+    </update>
+
+    <select id="selectMembersByGroupId" resultType="com.lili.rag.group.model.vo.GroupMemberResponse">
+        select u.id as "userId",
+               u.user_code as "userCode",
+               u.display_name as "displayName",
+               u.avatar as "avatar",
+               u.bio as "bio",
+               gm.role as "role"
+        from group_memberships gm
+        inner join users u on u.id = gm.user_id
+        inner join groups g on g.id = gm.group_id
+        where gm.group_id = #{groupId}
+          and g.status = 'ACTIVE'
+        order by case gm.role when 'OWNER' then 0 when 'ADMIN' then 1 else 2 end, gm.id
+    </select>
+
+    <select id="selectAllActiveUsersAsMembers" resultType="com.lili.rag.group.model.vo.GroupMemberResponse">
+        select u.id as "userId",
+               u.user_code as "userCode",
+               u.display_name as "displayName",
+               u.avatar as "avatar",
+               u.bio as "bio",
+               COALESCE(gm.role, 'MEMBER') as "role"
+        from users u
+        left join group_memberships gm
+               on gm.user_id = u.id
+              and gm.group_id = #{groupId}
+        where u.status = 'ACTIVE'
+        order by case gm.role when 'OWNER' then 0 when 'ADMIN' then 1 else 2 end, u.id
+    </select>
+
+    <select id="selectSentInvitationsByInviterUserId" resultType="com.lili.rag.group.model.vo.MySentInvitationResponse">
+        select gi.id as "invitationId",
+               gi.group_id as "groupId",
+               g.group_name as "groupName",
+               gi.invitee_user_id as "inviteeUserId",
+               u.display_name as "inviteeDisplayName",
+               gi.status as "status",
+               gi.created_at as "createdAt",
+               gi.decided_at as "decidedAt"
+        from group_invitations gi
+                 inner join groups g on g.id = gi.group_id
+                 inner join users u on u.id = gi.invitee_user_id
+        where gi.inviter_user_id = #{inviterUserId}
+        order by gi.created_at desc
+    </select>
+
+    <delete id="deleteMembership">
+        delete from group_memberships
+        where group_id = #{groupId}
+          and user_id = #{userId}
+    </delete>
+
+    <update id="updateMembershipRole">
+        update group_memberships
+        set role = #{role},
+            updated_at = now()
+        where group_id = #{groupId}
+          and user_id = #{userId}
+    </update>
+
+    <select id="countMembersByGroupId" resultType="long">
+        select count(1)
+        from group_memberships
+        where group_id = #{groupId}
+    </select>
+
+    <delete id="deleteInvitationsByGroupId">
+        delete from group_invitations
+        where group_id = #{groupId}
+    </delete>
+
+    <delete id="deleteMembershipsByGroupId">
+        delete from group_memberships
+        where group_id = #{groupId}
+    </delete>
+
+    <delete id="deleteGroup">
+        delete from groups
+        where id = #{groupId}
+    </delete>
+</mapper>

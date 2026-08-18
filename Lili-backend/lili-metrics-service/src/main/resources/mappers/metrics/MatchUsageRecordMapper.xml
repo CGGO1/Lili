@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.metrics.mapper.MatchUsageRecordMapper">
+
+    <select id="selectMatchSummary" resultType="com.lili.rag.metrics.monitor.model.vo.MatchSummaryVO">
+        SELECT
+            COUNT(*)                                                       AS totalRetrievals,
+            COUNT(CASE WHEN recall_hit = true THEN 1 END)                 AS recallHitCount,
+            COALESCE(AVG(latency_ms), 0)                                  AS avgLatencyMs,
+            COALESCE(AVG(top_score), 0)                                   AS avgTopScore,
+            COALESCE(AVG(avg_score), 0)                                   AS avgScore,
+            COALESCE(SUM(both_source_count), 0)                           AS totalBothSource,
+            COALESCE(SUM(vector_count), 0)                                AS totalVectorSource,
+            COALESCE(SUM(keyword_count), 0)                               AS totalKeywordSource
+        FROM match_usage_records
+        WHERE created_at &gt;= #{since}
+    </select>
+
+    <select id="selectEvidenceLevelStats" resultType="com.lili.rag.metrics.monitor.model.vo.MatchLevelStatVO">
+        SELECT
+            evidence_level                                                AS evidenceLevel,
+            COUNT(*)                                                      AS count
+        FROM match_usage_records
+        WHERE created_at &gt;= #{since}
+        GROUP BY evidence_level
+        ORDER BY count DESC
+    </select>
+
+    <select id="selectMatchScoreBuckets" resultType="com.lili.rag.metrics.monitor.model.vo.MatchScoreBucketVO">
+        SELECT
+            COUNT(CASE WHEN recall_hit = false THEN 1 END)                          AS noHit,
+            COUNT(CASE WHEN recall_hit = true AND avg_score &gt;= 0 AND avg_score &lt; 0.3 THEN 1 END)   AS b0_03,
+            COUNT(CASE WHEN recall_hit = true AND avg_score &gt;= 0.3 AND avg_score &lt; 0.5 THEN 1 END) AS b03_05,
+            COUNT(CASE WHEN recall_hit = true AND avg_score &gt;= 0.5 AND avg_score &lt; 0.7 THEN 1 END) AS b05_07,
+            COUNT(CASE WHEN recall_hit = true AND avg_score &gt;= 0.7 AND avg_score &lt; 0.9 THEN 1 END) AS b07_09,
+            COUNT(CASE WHEN recall_hit = true AND avg_score &gt;= 0.9 THEN 1 END)                      AS b09_10
+        FROM match_usage_records
+        WHERE created_at &gt;= #{since}
+    </select>
+
+    <select id="selectRecentLowMatch" resultType="com.lili.rag.metrics.monitor.model.vo.MatchLowMatchVO">
+        SELECT
+            group_id                                                      AS groupId,
+            top_score                                                     AS topScore,
+            evidence_level                                                AS evidenceLevel,
+            created_at                                                    AS occurredAt
+        FROM match_usage_records
+        WHERE created_at &gt;= #{since}
+          AND (recall_hit = false OR top_score &lt; 0.5)
+        ORDER BY created_at DESC
+        LIMIT #{limit}
+    </select>
+
+</mapper>

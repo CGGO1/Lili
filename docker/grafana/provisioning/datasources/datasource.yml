@@ -1,0 +1,35 @@
+# Grafana 数据源自动配置
+apiVersion: 1
+
+datasources:
+  # ---------- Prometheus ----------
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: "15s"
+
+  # ---------- Elasticsearch ----------
+  - name: Elasticsearch
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    database: lili-logs
+    editable: false
+    jsonData:
+      esVersion: "8.17.0"
+      timeField: "@timestamp"
+      interval: Daily
+
+  # ---------- PostgreSQL (可选，需 grafana-postgres-datasource 插件) ----------
+  # - name: PostgreSQL
+  #   type: postgres
+  #   url: postgresql:5432
+  #   database: lili_db
+  #   user: lili
+  #   secureJsonData:
+  #     password: （见 docker/.env 的 POSTGRES_PASSWORD）

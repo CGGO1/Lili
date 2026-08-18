@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.lili</groupId>
+        <artifactId>lili-parent</artifactId>
+        <version>1.0.0</version>
+    </parent>
+
+    <artifactId>lili-gateway</artifactId>
+    <name>lili-gateway</name>
+    <description>统一入口网关：路由转发、JWT 前置校验、内部接口防护、限流</description>
+
+    <!--
+        刻意不依赖 lili-common：
+        lili-common 会传递引入 spring-boot-starter-web(Spring MVC / Tomcat) 与
+        springdoc-openapi-starter-webmvc-ui。Spring Cloud Gateway 是 WebFlux 应用，
+        其 GatewayClassPathWarningAutoConfiguration 一旦在 classpath 上发现
+        org.springframework.web.servlet.DispatcherServlet 就会直接抛异常终止启动
+        （光靠 spring.main.web-application-type=reactive 压不住）。
+        网关只做路由与内部接口防护，用不到 common 里的业务类，因此整条依赖不引入；
+        JWT 校验由各业务服务本地完成（共享 lili.rag.auth.jwt-secret）。
+    -->
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-discovery</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.alibaba.cloud</groupId>
+            <artifactId>spring-cloud-starter-alibaba-nacos-config</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-bootstrap</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.cloud</groupId>
+            <artifactId>spring-cloud-starter-loadbalancer</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis-reactive</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

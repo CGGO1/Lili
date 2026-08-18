@@ -1,0 +1,75 @@
+# ==========================================================
+# 共享配置：lili-ai.yaml
+# 作用范围：需要模型/向量能力的服务
+#          lili-ingestion-service / lili-retrieval-service / lili-qa-service
+# 不加载：lili-identity-service / lili-knowledge-service / lili-metrics-service /
+#         lili-gateway
+# ==========================================================
+
+spring:
+  ai:
+    model:
+      # 默认启用智谱 GLM 对话（关闭思考链后速度与质量均衡）；不需要 Chat 的服务请在本地 application.yml 覆盖为 none
+      chat: openai
+      # 默认由 lili-engine 的 EmbeddingModelConfiguration 显式构造 TEI embedding，
+      # 这里设为 none 避免 Spring AI 的 OpenAI EmbeddingAutoConfiguration 抢占 EmbeddingModel
+      embedding: none
+    openai:
+      api-key: ${ZHIPU_API_KEY:}
+      # 智谱 OpenAI 兼容端点：base-url + Spring AI 默认拼的 /v1/chat/completions
+      base-url: https://open.bigmodel.cn/api/paas
+      chat:
+        completions-path: /v4/chat/completions
+        options:
+          model: glm-4.7
+          # 关闭思考链：GLM-4.7 默认先长篇推理再回答（几十秒），禁用后直接输出、明显变快
+          extra-body:
+            thinking:
+              type: disabled
+    vectorstore:
+      milvus:
+        host: ${MILVUS_HOST:localhost}
+        port: ${MILVUS_PORT:19530}
+        database-name: default
+        collection-name: lili_document_chunks
+        # 必须与 bge-m3 的输出维度一致
+        embedding-dimension: 1024
+        index-type: IVF_FLAT
+        metric-type: COSINE
+        # 由摄入链路（initialize-schema=true）在首次写入时自动建表；
+        # 检索/问答侧复用同一集合，建表动作幂等，多服务启动时先后不影响。
+        initialize-schema: true
+
+lili:
+  rag:
+    rerank:
+      # HybridChunkRetrievalService 用此开关决定是否走 bge-reranker
+      enabled: ${RERANKER_ENABLED:true}
+  # lili-qa-service 专用：对话模型白名单与智谱免费视觉模型（GLM-4.6V-Flash）。
+  # 其他加载本共享配置的服务无 ChatModelProperties Bean，多余键不影响启动。
+  chat:
+    default-model: glm-4.7
+    vision-model: glm-4.6v-flash
+    vision:
+      api-key: ${ZHIPU_API_KEY:}
+      base-url: https://open.bigmodel.cn/api/paas/v4
+      completions-path: /chat/completions
+      model: glm-4.6v-flash
+      # 限流(429)后单次请求的重试窗口与间隔（毫秒）：3 分钟内无限重试直到返回
+      retry-timeout-ms: 180000
+      retry-backoff-ms: 2000
+    available-models:
+      - id: glm-4.7
+        label: GLM-4.7（关闭思考·主）
+      - id: glm-4.6v-flash
+        label: GLM-4.6V-Flash（免费视觉·主）
+        hidden: true
+  ai:
+    embedding:
+      tei-base-url: ${TEI_EMBEDDING_URL:http://localhost:8081}
+      model: BAAI/bge-m3
+    reranker:
+      tei-base-url: ${TEI_RERANKER_URL:http://localhost:8082}
+      model: BAAI/bge-reranker-v2-m3
+      # 送入重排的候选上限（向量召回 + BM25 召回合并去重后截断）
+      top-n: 30

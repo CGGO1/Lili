@@ -1,0 +1,36 @@
+# ==========================================================
+# lili-gateway —— Nacos 引导配置
+# ----------------------------------------------------------
+# 网关本身不需要 lili-common.yaml 中的 Redis/RabbitMQ/JWT 等共享配置，
+# 只需要 Nacos 的服务发现、路由常量与日志配置。
+# ==========================================================
+spring:
+  application:
+    name: lili-gateway
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+      username: ${NACOS_USERNAME:nacos}
+      # 与 Nacos 控制台账号密码一致（容器默认 nacos/nacos；生产务必修改并在 .env 同步）
+      password: ${NACOS_PASSWORD:nacos}
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: LILI_GROUP
+        service: ${spring.application.name}
+        ephemeral: true
+        metadata:
+          version: 1.0.0
+      config:
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: LILI_GROUP
+        file-extension: yaml
+        refresh-enabled: true
+        # 网关只共享一份 lili-common.yaml，用于统一日志/Actuator/响应码常量
+        shared-configs:
+          - data-id: lili-common.yaml
+            group: LILI_GROUP
+            refresh: true

@@ -1,0 +1,101 @@
+# ==========================================================
+# 共享配置：lili-common.yaml
+# 作用范围：所有微服务（gateway 除外）
+# 内容：Redis、RabbitMQ、JWT、Feign、Resilience4j、Actuator/Prometheus
+# 加载方式：各服务 bootstrap.yml 的 shared-configs
+# ==========================================================
+
+spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lili}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2000ms
+          multiplier: 2.0
+
+lili:
+  rag:
+    auth:
+      # 所有服务共用同一把密钥做本地 JWT 校验，避免每个请求回访 identity-service
+      jwt-secret: ${LILI_RAG_JWT_SECRET:}
+      issuer: lili-rag
+      access-token-expire-minutes: 30
+      refresh-token-expire-days: 14
+      refresh-cookie-name: LILI_RAG_REFRESH_TOKEN
+      # 生产启用 HTTPS 后设为 true，强制 Refresh Token 仅经 HTTPS 传输
+      refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
+      # 登录失败锁定：连续失败达到阈值后锁定指定分钟数（防密码爆破）
+      login-max-failed-attempts: ${LOGIN_MAX_FAILED_ATTEMPTS:5}
+      login-lockout-minutes: ${LOGIN_LOCKOUT_MINUTES:15}
+
+feign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 15000
+        loggerLevel: basic
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 60
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    configs:
+      default:
+        timeoutDuration: 20s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
+
+logging:
+  level:
+    com.lili.rag: ${LILI_LOG_LEVEL:INFO}
+    org.springframework.web: ${SPRING_WEB_LOG_LEVEL:WARN}

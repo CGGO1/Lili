@@ -1,0 +1,52 @@
+# ==========================================================
+# lili-qa-service —— Nacos 引导配置
+# ----------------------------------------------------------
+# 为什么用 bootstrap.yml 而不是 spring.config.import：
+#   引入 spring-cloud-starter-bootstrap 后走 Bootstrap 上下文，
+#   Nacos 中的配置优先级 **高于** 本地 application.yml，
+#   这才符合「配置中心是唯一事实来源、本地只是兜底默认值」的预期。
+#   若改用 spring.config.import，本地配置反而会覆盖远端，改配置得重新发版。
+#
+# 配置分层（group 统一为 LILI_GROUP）：
+#   lili-common.yaml      所有服务共享：Redis / RabbitMQ / JWT / Actuator
+#   lili-datasource.yaml  需要数据库的服务共享：PostgreSQL + MyBatis-Plus
+#   lili-ai.yaml          需要模型能力的服务共享：DeepSeek / bge-m3 / bge-reranker / Milvus
+#   lili-qa-service.yaml   本服务私有配置（dataId 默认取 spring.application.name）
+# ==========================================================
+spring:
+  application:
+    name: lili-qa-service
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:dev}
+  cloud:
+    nacos:
+      server-addr: ${NACOS_SERVER_ADDR:localhost:8848}
+      username: ${NACOS_USERNAME:nacos}
+      # 与 Nacos 控制台账号密码一致（容器默认 nacos/nacos；生产务必修改并在 .env 同步）
+      password: ${NACOS_PASSWORD:nacos}
+      discovery:
+        enabled: ${NACOS_DISCOVERY_ENABLED:true}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: LILI_GROUP
+        service: ${spring.application.name}
+        ephemeral: true
+        ip: ${NACOS_DISCOVERY_IP:127.0.0.1}
+        metadata:
+          version: 1.0.0
+      config:
+        # 关掉即可完全脱离 Nacos 配置中心，用本地 application.yml 启动（便于单机调试）
+        enabled: ${NACOS_CONFIG_ENABLED:true}
+        namespace: ${NACOS_NAMESPACE:public}
+        group: LILI_GROUP
+        file-extension: yaml
+        refresh-enabled: true
+        shared-configs:
+          - data-id: lili-common.yaml
+            group: LILI_GROUP
+            refresh: true
+          - data-id: lili-datasource.yaml
+            group: LILI_GROUP
+            refresh: true
+          - data-id: lili-ai.yaml
+            group: LILI_GROUP
+            refresh: true

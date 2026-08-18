@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.assistant.mapper.AssistantUserMemoryMapper">
+
+    <resultMap id="assistantUserMemoryEntityMap" type="com.lili.rag.assistant.model.entity.AssistantUserMemoryEntity">
+        <id property="id" column="id"/>
+        <result property="userId" column="user_id"/>
+        <result property="category" column="category"/>
+        <result property="content" column="content"/>
+        <result property="confidence" column="confidence"/>
+        <result property="sourceSessionId" column="source_session_id"/>
+        <result property="version" column="version"/>
+        <result property="lastReinforcedAt" column="last_reinforced_at"/>
+        <result property="createdAt" column="created_at"/>
+        <result property="updatedAt" column="updated_at"/>
+        <result property="deleted" column="deleted"/>
+    </resultMap>
+
+    <select id="selectActiveByUserId" resultMap="assistantUserMemoryEntityMap">
+        select id,
+               user_id,
+               category,
+               content,
+               confidence,
+               source_session_id,
+               version,
+               last_reinforced_at,
+               created_at,
+               updated_at,
+               deleted
+        from assistant_user_memories
+        where user_id = #{userId}
+          and deleted = false
+        order by confidence desc, last_reinforced_at desc
+    </select>
+
+    <insert id="upsertOnConflict" parameterType="com.lili.rag.assistant.model.entity.AssistantUserMemoryEntity">
+        insert into assistant_user_memories (
+            user_id,
+            category,
+            content,
+            confidence,
+            source_session_id,
+            version,
+            last_reinforced_at,
+            created_at,
+            updated_at,
+            deleted
+        ) values (
+            #{userId},
+            #{category},
+            #{content},
+            coalesce(#{confidence}, 0.70),
+            #{sourceSessionId},
+            1,
+            coalesce(#{lastReinforcedAt}, now()),
+            coalesce(#{createdAt}, now()),
+            coalesce(#{updatedAt}, now()),
+            false
+        )
+        on conflict (user_id, content)
+        do update
+        set version             = assistant_user_memories.version + 1,
+            confidence          = excluded.confidence,
+            category            = excluded.category,
+            source_session_id   = excluded.source_session_id,
+            last_reinforced_at  = excluded.last_reinforced_at,
+            updated_at          = excluded.updated_at,
+            deleted             = false
+    </insert>
+
+    <update id="softDeleteByIdAndUserId">
+        update assistant_user_memories
+        set deleted    = true,
+            updated_at = now()
+        where id = #{id}
+          and user_id = #{userId}
+          and deleted = false
+    </update>
+
+    <update id="reinforceByIds">
+        update assistant_user_memories
+        set last_reinforced_at = now(),
+            updated_at         = now()
+        where deleted = false
+          and id in
+          <foreach collection="ids" item="id" open="(" separator="," close=")">
+              #{id}
+          </foreach>
+    </update>
+</mapper>

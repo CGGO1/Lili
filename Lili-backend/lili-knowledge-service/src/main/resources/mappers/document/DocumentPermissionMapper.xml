@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.lili.rag.document.mapper.DocumentPermissionMapper">
+
+    <select id="selectByDocumentIdAndUserId" resultType="com.lili.rag.document.model.entity.DocumentPermissionEntity">
+        select id,
+               document_id   as documentId,
+               user_id       as userId,
+               permission,
+               granted_by    as grantedBy,
+               created_at    as createdAt
+        from document_permissions
+        where document_id = #{documentId}
+          and user_id = #{userId}
+    </select>
+
+    <select id="selectPermissionsWithUser" resultType="com.lili.rag.document.model.vo.DocumentPermissionView">
+        select dp.document_id as documentId,
+               dp.user_id     as userId,
+               u.user_code    as userCode,
+               u.display_name as displayName,
+               dp.permission  as permission,
+               dp.granted_by  as grantedBy,
+               (d.uploader_user_id = dp.user_id) as isOwner
+        from document_permissions dp
+        inner join users u on u.id = dp.user_id
+        inner join documents d on d.id = dp.document_id
+        where dp.document_id = #{documentId}
+        order by isOwner desc, u.display_name asc
+    </select>
+
+    <select id="countByDocumentId" resultType="long">
+        select count(1)
+        from document_permissions
+        where document_id = #{documentId}
+    </select>
+
+    <delete id="deleteByDocumentIdAndUserId">
+        delete from document_permissions
+        where document_id = #{documentId}
+          and user_id = #{userId}
+    </delete>
+
+    <delete id="deleteByDocumentId">
+        delete from document_permissions
+        where document_id = #{documentId}
+    </delete>
+
+    <select id="selectVisibleDocumentIds" resultType="java.lang.Long">
+        select d.id
+        from documents d
+        left join document_permissions dp
+               on dp.document_id = d.id
+              and dp.user_id = #{userId}
+        where d.group_id = #{groupId}
+          and d.deleted = false
+          and (d.uploader_user_id = #{userId} or dp.user_id is not null)
+        order by d.id
+    </select>
+
+    <insert id="upsertPermission">
+        insert into document_permissions (document_id, user_id, permission, granted_by, created_at)
+        values (#{documentId}, #{userId}, #{permission}, #{grantedBy}, now())
+        on conflict (document_id, user_id)
+        do update set permission = excluded.permission,
+                      granted_by = excluded.granted_by,
+                      created_at = now()
+    </insert>
+</mapper>

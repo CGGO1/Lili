@@ -1,0 +1,237 @@
+# ==========================================================
+# lili-qa-service —— 本地兜底配置
+# ----------------------------------------------------------
+# 本文件只是「Nacos 不可用时的默认值」。走 bootstrap.yml 引导后，
+# Nacos 中 lili-common.yaml / lili-datasource.yaml / lili-ai.yaml /
+# lili-qa-service.yaml 的同名键会覆盖这里的值。
+#
+# 职责：会话、消息、SSE 流式问答、助手编排。
+# 依赖组件：PostgreSQL、Redis、RabbitMQ（上报用量事件）、MinIO（多模态附件）、DeepSeek。
+# 不依赖：Milvus / Elasticsearch / embedding —— 证据检索整体委托给
+#         lili-retrieval-service（RetrievalClient / Feign）。
+# ==========================================================
+
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${SERVER_PORT:10050}
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:lili_db}
+    username: ${DB_USERNAME:lili}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      # 微服务拆分后连接池按服务独立，单服务不再需要单体时代的大池子
+      maximum-pool-size: ${DB_POOL_MAX:10}
+      minimum-idle: 2
+      connection-timeout: 30000
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      database: ${REDIS_DATABASE:0}
+      timeout: 3000ms
+      lettuce:
+        pool:
+          max-active: 16
+          max-idle: 8
+          min-idle: 2
+          max-wait: 3000ms
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:lili}
+    password: ${RABBITMQ_PASSWORD:}
+    virtual-host: ${RABBITMQ_VHOST:/}
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        retry:
+          enabled: true
+          max-attempts: 3
+          initial-interval: 2000ms
+          multiplier: 2.0
+  ai:
+    model:
+      chat: openai
+      # 本服务不做向量化，显式关闭 embedding 自动装配
+      embedding: none
+    openai:
+      api-key: ${ZHIPU_API_KEY:}
+      # 智谱 OpenAI 兼容端点：base-url + Spring AI 默认拼的 /v1/chat/completions
+      base-url: https://open.bigmodel.cn/api/paas
+      chat:
+        completions-path: /v4/chat/completions
+        options:
+          model: glm-4.7
+          # 关闭思考链：GLM-4.7 默认先长篇推理再回答（几十秒），禁用后直接输出、明显变快
+          extra-body:
+            thinking:
+              type: disabled
+  autoconfigure:
+    # Chat 走智谱 GLM 的 OpenAI 兼容端点；同时接入智谱免费视觉模型 GLM-4.6V-Flash。
+    # 两个模型分属不同 endpoint/API Key，因此排除 OpenAI Chat 自动配置，
+    # 由 ChatModelConfiguration 显式创建两个 ChatModel Bean（DeepSeek 为主，GLM 为视觉）。
+    # 避免它们拿 DeepSeek 的 key 去请求不存在的 OpenAI 服务。
+    exclude:
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiChatAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiImageOptionsConnectionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiModerationOptionsConnectionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechOptionsConnectionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioTranscriptionOptionsConnectionAutoConfiguration
+      - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingOptionsConnectionAutoConfiguration
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+  global-config:
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: true
+      logic-not-delete-value: false
+  # XML 实际位于 src/main/resources/mappers/，路径必须与目录名一致
+  mapper-locations: classpath*:/mappers/**/*.xml
+
+lili:
+  rag:
+    auth:
+      # 所有服务共用同一把密钥做本地 JWT 校验，避免每个请求回访 identity-service
+      jwt-secret: ${LILI_RAG_JWT_SECRET:}
+      issuer: lili-rag
+      access-token-expire-minutes: 30
+      refresh-token-expire-days: 14
+      refresh-cookie-name: LILI_RAG_REFRESH_TOKEN
+      # 生产启用 HTTPS 后设为 true（见 docker/.env 的 LILI_RAG_REFRESH_COOKIE_SECURE）
+      refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
+  chat:
+    default-model: glm-4.7
+    # 携带图片时强制切换的视觉模型（必须在 available-models 白名单内）
+    vision-model: glm-4.6v-flash
+    # 智谱免费视觉模型连接参数（GLM-4.6V-Flash）
+    vision:
+      api-key: ${ZHIPU_API_KEY:}
+      base-url: https://open.bigmodel.cn/api/paas/v4
+      completions-path: /chat/completions
+      model: glm-4.6v-flash
+      # 限流(429)后单次请求的重试窗口与间隔（毫秒）：3 分钟内无限重试直到返回
+      retry-timeout-ms: 180000
+      retry-backoff-ms: 2000
+    available-models:
+      - id: glm-4.7
+        label: GLM-4.7（关闭思考·主）
+      - id: glm-4.6v-flash
+        label: GLM-4.6V-Flash（免费视觉·主）
+        hidden: true
+
+  # ==========================================================
+  # OCR 识别（通用识别 GENERAL + 订单识别 ORDER；真实勾稽校验、
+  # LLM 二次裁判、评测门禁、纠错反馈闭环）
+  # ==========================================================
+  ocr:
+    # 评分及格线（满分 100）
+    pass-score: 60
+    executor:
+      core-pool-size: 4
+      max-pool-size: 4
+      queue-capacity: 50
+      # 单个模型识别超时（秒）
+      timeout-seconds: 120
+    judge:
+      # 对最优结果做 LLM 二次裁判（GLM 免费，建议保持开启）
+      enabled: true
+      min-score-to-judge: 75
+      pass-threshold: 0.8
+      weight: 0.3
+    few-shot:
+      enabled: true
+      max-examples: 2
+    # 视觉模型列表：保持原有 GLM 视觉模型，不引入新模型
+    models:
+      - id: glm-4.6v-flash
+        name: 智谱GLM-4.6V-Flash（免费）
+        type: glm
+        enabled: true
+        max-tokens: 8192
+assistant:
+  # ==========================================================
+  # 长期记忆（L3 用户画像）：跨会话沉淀用户稳定事实/偏好/约束
+  # 提取走异步 @Async，失败静默降级，不影响消息主链路
+  # ==========================================================
+  long-term-memory:
+    enabled: true                     # 总开关，false 时提取与召回全部跳过
+    extract-message-trigger: 6        # 每累计 N 条新消息提取一次
+    extract-token-trigger: 2000       # 或新增 token 达阈值提取
+    extract-max-items: 5              # 单次最多沉淀条数
+    item-max-length: 200              # 单条 content 长度上限
+    recall-user-limit: 20             # 用户画像召回条数上限
+    recall-group-limit: 10            # 场景记忆召回条数上限
+    recall-token-budget: 800          # 记忆段落 token 预算
+    async-pool-size: 4                # 提取异步线程池核心线程数
+    async-queue-capacity: 200         # 提取异步任务队列容量
+    cache-ttl-seconds: 60             # 召回段落 Redis 缓存 TTL
+
+storage:
+  minio:
+    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+    access-key: ${MINIO_ACCESS_KEY:lili_minio}
+    secret-key: ${MINIO_SECRET_KEY:}
+    bucket: ${MINIO_BUCKET:lili-rag-documents}
+
+feign:
+  circuitbreaker:
+    enabled: true
+  client:
+    config:
+      default:
+        connectTimeout: 3000
+        readTimeout: 15000
+        loggerLevel: basic
+      # 检索是问答链路的关键前置，单独放宽读超时
+      lili-retrieval-service:
+        connectTimeout: 3000
+        readTimeout: 25000
+
+resilience4j:
+  circuitbreaker:
+    configs:
+      default:
+        slidingWindowSize: 20
+        failureRateThreshold: 60
+        waitDurationInOpenState: 20s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    configs:
+      default:
+        # 检索与问答链路本身较慢，超时放宽到 30s，避免正常请求被熔断器误杀
+        timeoutDuration: 30s
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+  endpoint:
+    health:
+      show-details: when-authorized
+    prometheus:
+      enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

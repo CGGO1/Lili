@@ -1,0 +1,27 @@
+# 环境变量（含密钥）
+.env
+
+# 数据卷（不应提交）
+postgres-data/
+milvus-data/
+minio-data/
+redis-data/
+rabbitmq-data/
+nacos-logs/
+nacos-data/
+elasticsearch-data/
+teidata/
+prometheus-data/
+grafana-data/
+nginx-certs/
+
+# ES 插件二进制
+es/plugins/ik/
+
+# 日志
+*.log
+logs/
+
+# OS
+.DS_Store
+Thumbs.db
