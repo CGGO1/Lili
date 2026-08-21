@@ -16,6 +16,7 @@ import com.lili.rag.engine.storage.ObjectStorageService;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.document.DocumentTransformer;
 
 import java.util.List;
 
@@ -69,8 +70,8 @@ public class EtlDocumentIngestionProcessor implements DocumentIngestionProcessor
     /** 文本清洗转换器 */
     private final TextCleanupTransformer textCleanupTransformer;
 
-    /** 结构感知切片转换器 */
-    private final StructureAwareChunkTransformer chunkTransformer;
+    /** 文档切片转换器（按配置选择结构感知或块级结构感知实现） */
+    private final DocumentTransformer chunkTransformer;
 
     /** 切片存储服务 */
     private final ChunkService chunkService;
@@ -85,7 +86,7 @@ public class EtlDocumentIngestionProcessor implements DocumentIngestionProcessor
      * @param storageService          对象存储服务
      * @param parserFactory           文档解析器工厂
      * @param textCleanupTransformer  文本清洗转换器
-     * @param chunkTransformer        结构感知切片转换器
+     * @param chunkTransformer        文档切片转换器（按配置选择结构感知或块级结构感知）
      * @param chunkService            切片存储服务
      * @param vectorService           向量写入服务
      */
@@ -94,7 +95,7 @@ public class EtlDocumentIngestionProcessor implements DocumentIngestionProcessor
             ObjectStorageService storageService,
             DocumentParserFactory parserFactory,
             TextCleanupTransformer textCleanupTransformer,
-            StructureAwareChunkTransformer chunkTransformer,
+            DocumentTransformer chunkTransformer,
             ChunkService chunkService,
             VectorIngestionService vectorService
     ) {

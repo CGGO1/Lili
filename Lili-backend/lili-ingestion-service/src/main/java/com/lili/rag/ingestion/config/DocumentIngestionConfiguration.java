@@ -5,11 +5,13 @@ import com.lili.rag.ingestion.service.pipeline.ChunkService;
 import com.lili.rag.ingestion.service.pipeline.parser.DocumentParserFactory;
 import com.lili.rag.ingestion.service.DocumentIngestionProcessor;
 import com.lili.rag.ingestion.service.EtlDocumentIngestionProcessor;
+import com.lili.rag.ingestion.service.pipeline.transformer.BlockAwareChunkTransformer;
 import com.lili.rag.ingestion.service.pipeline.transformer.StructureAwareChunkTransformer;
 import com.lili.rag.ingestion.service.pipeline.transformer.TextCleanupTransformer;
 import com.lili.rag.ingestion.vector.VectorIngestionService;
 import com.lili.rag.engine.storage.ObjectStorageService;
 import com.lili.rag.ingestion.service.pipeline.transformer.ChunkingProperties;
+import org.springframework.ai.document.DocumentTransformer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -55,7 +57,8 @@ public class DocumentIngestionConfiguration {
      * @param storageServiceProvider           对象存储服务提供者
      * @param parserFactoryProvider            文档解析器工厂提供者
      * @param textCleanupTransformerProvider   文本清洗转换器提供者
-     * @param chunkTransformerProvider         结构感知切片转换器提供者
+     * @param structureAwareChunkTransformerProvider 结构感知切片转换器提供者
+     * @param blockAwareChunkTransformerProvider   块级结构感知切片转换器提供者（ragent 风格）
      * @param chunkServiceProvider             切片存储服务提供者
      * @param vectorServiceProvider            向量写入服务提供者
      * @return 组装完成的 {@link EtlDocumentIngestionProcessor} 实例
@@ -67,16 +70,24 @@ public class DocumentIngestionConfiguration {
             ObjectProvider<ObjectStorageService> storageServiceProvider,
             ObjectProvider<DocumentParserFactory> parserFactoryProvider,
             ObjectProvider<TextCleanupTransformer> textCleanupTransformerProvider,
-            ObjectProvider<StructureAwareChunkTransformer> chunkTransformerProvider,
+            ObjectProvider<StructureAwareChunkTransformer> structureAwareChunkTransformerProvider,
+            ObjectProvider<BlockAwareChunkTransformer> blockAwareChunkTransformerProvider,
+            ChunkingProperties chunkingProperties,
             ObjectProvider<ChunkService> chunkServiceProvider,
             ObjectProvider<VectorIngestionService> vectorServiceProvider
     ) {
+        DocumentTransformer chunkTransformer = switch (chunkingProperties.getStrategy()) {
+            case BLOCK_AWARE ->
+                    requireBean(blockAwareChunkTransformerProvider, BlockAwareChunkTransformer.class);
+            case STRUCTURE_AWARE ->
+                    requireBean(structureAwareChunkTransformerProvider, StructureAwareChunkTransformer.class);
+        };
         return new EtlDocumentIngestionProcessor(
                 requireBean(documentClientProvider, KnowledgeDocumentClient.class),
                 requireBean(storageServiceProvider, ObjectStorageService.class),
                 requireBean(parserFactoryProvider, DocumentParserFactory.class),
                 requireBean(textCleanupTransformerProvider, TextCleanupTransformer.class),
-                requireBean(chunkTransformerProvider, StructureAwareChunkTransformer.class),
+                chunkTransformer,
                 requireBean(chunkServiceProvider, ChunkService.class),
                 requireBean(vectorServiceProvider, VectorIngestionService.class)
         );
