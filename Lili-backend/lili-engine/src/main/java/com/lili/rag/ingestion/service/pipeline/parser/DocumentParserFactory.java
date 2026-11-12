@@ -50,7 +50,7 @@ public class DocumentParserFactory {
             "py", "rb", "php", "go", "rs", "c", "cpp", "cc", "h", "hpp",
             "cs", "sh", "bash", "zsh", "bat", "cmd", "ps1", "pl", "pm",
             "swift", "r", "m", "mm", "vue", "svelte", "dart", "scala", "groovy",
-            "xlsx", "xls", "pptx", "ppt", "doc"
+            "xlsx", "xls", "pptx", "ppt", "doc", "svg"
     );
 
     /**

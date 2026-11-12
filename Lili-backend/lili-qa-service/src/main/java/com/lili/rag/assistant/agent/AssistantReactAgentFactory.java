@@ -68,7 +68,7 @@ public class AssistantReactAgentFactory {
             boolean multimodal
     ) {
         // 多模态（携带图片）或用户显式选择视觉模型时，切换到智谱 GLM-4.6V-Flash 专用 ChatModel；
-        // 否则继续使用主对话模型（DeepSeek）。
+        // 否则继续使用主对话模型（智谱 GLM-4.7-Flash）。
         boolean useVisionModel = multimodal || chatModelService.isVisionModel(model);
         ChatModel effectiveModel = useVisionModel ? visionChatModel : chatModel;
         // 当前"仅对话模式"仍复用 ReactAgent 运行时：

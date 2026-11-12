@@ -1,6 +1,6 @@
 # Lili Docker 编排 — 快速入口
 
-本目录承载 Lili 知识库平台的全部基础设施容器编排（16 个服务：PostgreSQL / Milvus / Elasticsearch+IK / MinIO / Redis / RabbitMQ / Nacos / TEI×2 / Prometheus / Grafana / Neo4j / Nginx 等）。
+本目录承载 Lili 知识库平台的全部基础设施容器编排（14 个服务：PostgreSQL / Milvus / Elasticsearch+IK / Redis / RabbitMQ / Nacos / TEI×2 / Prometheus / Grafana / Neo4j / Nginx 等）。**全栈无对象存储**：业务文件在本地磁盘（默认 `./data/files`），Milvus 向量数据在 `./data/milvus`、etcd 元数据在 `./data/etcd`。
 
 ## 快速开始
 

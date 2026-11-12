@@ -31,7 +31,7 @@ import java.util.Set;
  * <ul>
  *   <li>{@code documents} —— 文档元数据（{@code document_permissions} 由外键级联清理）；</li>
  *   <li>{@code document_upload_sessions} / {@code document_upload_chunks} —— 分片上传残留；</li>
- *   <li>MinIO 对象 —— 原始文件与分片合并产物。</li>
+ *   <li>本地存储文件 —— 原始文件与分片合并产物。</li>
  * </ul>
  * <p>
  * 切片、向量与 ES 索引<b>不在此处清理</b>：它们归 ingestion-service 属主，
@@ -42,7 +42,7 @@ import java.util.Set;
  * <h3>幂等性</h3>
  * <p>
  * 所有操作都是「按 groupId 删除」，重复投递时第二次删除影响 0 行；
- * 对象存储删除失败只告警不抛异常，避免因 MinIO 抖动导致消息无限重投。
+ * 文件删除失败只告警不抛异常，避免因磁盘 IO 抖动导致消息无限重投。
  * </p>
  */
 @Slf4j

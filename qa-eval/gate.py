@@ -8,7 +8,7 @@ Lili 服装外贸行业化问答 · RAGAS 式准确性闸门
 
 三个子命令：
   collect   调用线上问答接口，产出 results.raw.json（问题/答案/证据上下文）
-  judge     读取 results.raw.json，用 DeepSeek 当裁判计算 4 项 RAGAS 式指标
+  judge     读取 results.raw.json，用智谱免费模型 GLM-4.7-Flash 当裁判计算 4 项 RAGAS 式指标
   run       collect + judge 连续执行
 
 指标（RAGAS 式，LLM-as-judge，参考免费）：
@@ -18,9 +18,9 @@ Lili 服装外贸行业化问答 · RAGAS 式准确性闸门
   context_recall    上下文召回：标准答案能否被证据覆盖（诊断漏检）。
 
 环境变量：
-  DEEPSEEK_API_KEY   必填（默认从 docker/.env 读取）
-  DEEPSEEK_BASE_URL  默认 https://api.deepseek.com/v1
-  DEEPSEEK_MODEL     默认 deepseek-v4-flash
+  ZHIPU_API_KEY      必填（默认从 docker/.env 读取）
+  ZHIPU_BASE_URL     默认 https://open.bigmodel.cn/api/paas/v4
+  ZHIPU_MODEL        默认 glm-4.7-flash（免费）
   QA_ASK_URL         问答接口完整 URL，默认 http://localhost:10000/api/qa/ask
   QA_TOKEN           访问问答接口用的 JWT（Bearer 后内容）；collect 步骤需要
   QA_GROUP_ID        问答所属群组 ID；collect 步骤需要
@@ -33,6 +33,7 @@ import argparse
 import json
 import os
 import sys
+import time
 
 import requests
 
@@ -43,22 +44,24 @@ def env_or(name, default=None):
     v = os.environ.get(name)
     return v if v not in (None, "") else default
 
-DEEPSEEK_API_KEY = env_or("DEEPSEEK_API_KEY") or _read_docker_env_key()
-DEEPSEEK_BASE_URL = (env_or("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1").rstrip("/")
-DEEPSEEK_MODEL = env_or("DEEPSEEK_MODEL") or "deepseek-v4-flash"
+ZHIPU_API_KEY = env_or("ZHIPU_API_KEY") or _read_docker_env_key()
+ZHIPU_BASE_URL = (env_or("ZHIPU_BASE_URL") or "https://open.bigmodel.cn/api/paas/v4").rstrip("/")
+ZHIPU_MODEL = env_or("ZHIPU_MODEL") or "glm-4.7-flash"
+# 免费模型高峰期会返回 429，裁判调用做有限次退避重试
+JUDGE_MAX_RETRIES = 5
 QA_ASK_URL = env_or("QA_ASK_URL") or "http://localhost:10000/api/qa/ask"
 QA_TOKEN = env_or("QA_TOKEN")
 QA_GROUP_ID = env_or("QA_GROUP_ID")
 
 
 def _read_docker_env_key():
-    """尝试从项目 docker/.env 读取 DEEPSEEK_API_KEY，便于本地直接运行。"""
+    """尝试从项目 docker/.env 读取 ZHIPU_API_KEY，便于本地直接运行。"""
     cand = os.path.join(HERE, "..", "docker", ".env")
     try:
         with open(os.path.abspath(cand), "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if line.startswith("DEEPSEEK_API_KEY="):
+                if line.startswith("ZHIPU_API_KEY="):
                     return line.split("=", 1)[1].strip()
     except Exception:
         pass
@@ -67,12 +70,12 @@ def _read_docker_env_key():
 
 # ----------------------------- LLM 裁判 -----------------------------
 def llm_json(system_prompt, user_prompt, temperature=0.0):
-    """调用 DeepSeek（OpenAI 兼容）请求 JSON 输出，返回解析后的 dict 或 None。"""
-    if not DEEPSEEK_API_KEY:
-        raise RuntimeError("缺少 DEEPSEEK_API_KEY（请设置环境变量或在 docker/.env 中提供）")
-    url = DEEPSEEK_BASE_URL + "/chat/completions"
+    """调用智谱免费模型（OpenAI 兼容）请求 JSON 输出，返回解析后的 dict 或 None。"""
+    if not ZHIPU_API_KEY:
+        raise RuntimeError("缺少 ZHIPU_API_KEY（请设置环境变量或在 docker/.env 中提供）")
+    url = ZHIPU_BASE_URL + "/chat/completions"
     payload = {
-        "model": DEEPSEEK_MODEL,
+        "model": ZHIPU_MODEL,
         "temperature": temperature,
         "response_format": {"type": "json_object"},
         "messages": [
@@ -81,13 +84,19 @@ def llm_json(system_prompt, user_prompt, temperature=0.0):
         ],
     }
     try:
-        resp = requests.post(url, json=payload,
-                             headers={"Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-                                      "Content-Type": "application/json"},
-                             timeout=60)
-        resp.raise_for_status()
-        content = resp.json()["choices"][0]["message"]["content"]
-        return json.loads(content)
+        for attempt in range(JUDGE_MAX_RETRIES):
+            resp = requests.post(url, json=payload,
+                                 headers={"Authorization": f"Bearer {ZHIPU_API_KEY}",
+                                          "Content-Type": "application/json"},
+                                 timeout=60)
+            if resp.status_code == 429 and attempt < JUDGE_MAX_RETRIES - 1:
+                backoff = 2 * (attempt + 1)
+                print(f"  [warn] 裁判模型限流(429)，{backoff}s 后重试", file=sys.stderr)
+                time.sleep(backoff)
+                continue
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            return json.loads(content)
     except Exception as e:  # 裁判失败不应中断整轮评测，记 warn 返回 None
         print(f"  [warn] LLM 裁判调用失败: {e}", file=sys.stderr)
         return None

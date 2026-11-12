@@ -47,7 +47,7 @@ public class DocumentPreviewService {
     }
 
     /**
-     * 从 MinIO 读取文档原始文件并解析为完整文本内容。
+     * 从本地文件存储读取文档原始文件并解析为完整文本内容。
      *
      * <p>
      * 对于 Markdown（.md）文件，直接返回原始 Markdown 源码（不经过解析器剥离语法），
@@ -60,7 +60,7 @@ public class DocumentPreviewService {
         documentPermissionService.requireDocumentVisible(documentId, userId);
         DocumentEntity document = loadDocument(documentId, groupId);
 
-        log.info("从 MinIO 读取完整文档内容: documentId={}, fileName={}", documentId, document.getFileName());
+        log.info("从本地文件存储读取完整文档内容: documentId={}, fileName={}", documentId, document.getFileName());
 
         String fullText;
         if ("md".equalsIgnoreCase(document.getFileExt())) {

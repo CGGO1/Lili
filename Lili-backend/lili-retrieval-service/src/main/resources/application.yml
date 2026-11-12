@@ -7,8 +7,8 @@
 #
 # 职责：无状态混合检索 —— 向量召回 + BM25 召回 + 重排 + 证据装配。
 # 依赖组件：Redis、Milvus（向量）、Elasticsearch（BM25）、
-#           TEI bge-m3（查询向量化）、TEI bge-reranker（重排）、DeepSeek（查询改写/规划）。
-# 不依赖：PostgreSQL、RabbitMQ、MinIO —— 切片正文与文档元数据一律经 Feign
+#           TEI bge-m3（查询向量化）、TEI bge-reranker（重排）、智谱 GLM-4.7-Flash（免费，查询改写/规划）。
+# 不依赖：PostgreSQL、RabbitMQ、文件存储 —— 切片正文与文档元数据一律经 Feign
 #         向 lili-ingestion-service / lili-knowledge-service 取。
 # ==========================================================
 
@@ -50,8 +50,8 @@ spring:
       chat:
         completions-path: /v4/chat/completions
         options:
-          model: glm-4.7
-          # 查询改写只需要短输出，压低 token 上限省成本；同时关闭思考链提速
+          model: glm-4.7-flash
+          # 查询改写只需要短输出，压低 token 上限；同时关闭思考链提速
           max-tokens: 512
           extra-body:
             thinking:
@@ -76,7 +76,7 @@ spring:
       - org.springframework.boot.autoconfigure.jdbc.DataSourceAutoConfiguration
       - org.springframework.boot.autoconfigure.jdbc.DataSourceTransactionManagerAutoConfiguration
       # (2) Embedding 由 lili-engine 的 EmbeddingModelConfiguration 显式指向本地 TEI(bge-m3)，
-      #     排除 OpenAI 的 embedding 自动配置，避免它拿 DeepSeek 的 base-url 去做向量化
+      #     排除 OpenAI 的 embedding 自动配置，避免它拿智谱 GLM 的 base-url 去做向量化
       - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingAutoConfiguration
       - org.springframework.ai.model.openai.autoconfigure.OpenAiEmbeddingOptionsConnectionAutoConfiguration
       - org.springframework.ai.model.openai.autoconfigure.OpenAiAudioSpeechAutoConfiguration

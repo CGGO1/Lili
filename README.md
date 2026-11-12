@@ -35,10 +35,14 @@ Lili 是一个基于 **RAG（检索增强生成）** 与 **Agent** 的企业级�
 | 向量库 | Milvus |
 | 图数据库 | Neo4j |
 | 关系库 | PostgreSQL |
-| 对象存储 | MinIO |
+| 文件存储 | 本地磁盘（默认 `docker/data/files`） |
 | 消息队列 | RabbitMQ |
 | 缓存 | Redis |
 | 编排 | Docker Compose（含 Nginx 反代、Prometheus、Grafana） |
+
+> 业务文件（文档原文件 / 头像 / 聊天媒体）与 Milvus 向量数据都已改为宿主机本地磁盘，
+> 全栈只使用本地磁盘。业务文件目录可用 `LILI_STORAGE_DIR` 覆盖（默认 `docker/data/files`），
+> 向量数据默认在 `docker/data/milvus`，元数据在 `docker/data/etcd`。
 
 ## 目录结构
 
@@ -62,8 +66,8 @@ Lili 是一个基于 **RAG（检索增强生成）** 与 **Agent** 的企业级�
 2. 复制环境变量示例并填入你自己的密钥：
    ```bash
    cp docker/.env.example docker/.env
-   # 编辑 docker/.env，至少填写 POSTGRES_PASSWORD / MINIO_INTERNAL_PASSWORD /
-   # REDIS_PASSWORD / NACOS_AUTH_TOKEN / ZHIPU_API_KEY / LILI_RAG_JWT_SECRET 等必填项
+   # 编辑 docker/.env，至少填写 POSTGRES_PASSWORD / REDIS_PASSWORD /
+   # NACOS_AUTH_TOKEN / ZHIPU_API_KEY / LILI_RAG_JWT_SECRET 等必填项
    ```
 3. 一键启动：
    ```bash

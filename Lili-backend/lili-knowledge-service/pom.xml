@@ -93,14 +93,6 @@
             <artifactId>lili-engine</artifactId>
         </dependency>
         <!--
-            只用于读/写文档原文件；文档解析（pdfbox/poi-ooxml）留在 lili-ingestion-service。
-            这样 knowledge 服务 classpath 不引入文档解析库，降低攻击面与镜像体积。
-        -->
-        <dependency>
-            <groupId>io.minio</groupId>
-            <artifactId>minio</artifactId>
-        </dependency>
-        <!--
             DocumentPreviewService 通过 DocumentParserFactory 预览 PDF/DOCX/XLSX/PPTX 等文档，
             工厂无参构造器会实例化 Office 解析器（需要 POI）。lili-engine 中的 poi-ooxml 是
             <optional>true</optional>，不会传递进来，因此这里显式声明。

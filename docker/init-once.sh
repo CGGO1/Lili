@@ -39,7 +39,7 @@ log_ok "Docker 引擎运行中"
 if [ ! -f .env ]; then
     log_warn ".env 文件不存在，从 .env.example 复制..."
     cp .env.example .env
-    log_warn "请编辑 .env 填入实际配置（尤其是 DEEPSEEK_API_KEY）"
+    log_warn "请编辑 .env 填入实际配置（尤其是 ZHIPU_API_KEY）"
 else
     log_ok ".env 配置文件已存在"
 fi
@@ -85,8 +85,9 @@ echo ""
 
 # ---------- 2. 启动基础服务 ----------
 log_info "========== 2/5 启动基础设施服务 =========="
-log_info "启动 PostgreSQL, Redis, RabbitMQ, MinIO..."
-docker compose up -d postgresql redis rabbitmq app-minio
+log_info "启动 PostgreSQL, Redis, RabbitMQ..."
+# 应用文件已改为宿主机本地磁盘，无需对象存储容器
+docker compose up -d postgresql redis rabbitmq
 
 log_info "等待 PostgreSQL 就绪..."
 for i in $(seq 1 30); do
@@ -110,8 +111,8 @@ for i in $(seq 1 60); do
     sleep 3
 done
 
-log_info "启动 Milvus..."
-docker compose up -d etcd minio milvus-standalone
+log_info "启动 Milvus（etcd + 本地磁盘存储，无对象存储）..."
+docker compose up -d etcd milvus-standalone
 
 log_info "等待 Milvus 就绪..."
 for i in $(seq 1 40); do
@@ -271,7 +272,7 @@ echo "------------------------------------------------------------"
 printf "%-25s %-20s %s\n" "PostgreSQL"     "localhost:5432"       "业务主库 (无向量扩展)"
 printf "%-25s %-20s %s\n" "Milvus"         "localhost:19530"      "向量数据库"
 printf "%-25s %-20s %s\n" "Milvus WebUI"   "http://localhost:9091/webui/" "Milvus 管理界面"
-printf "%-25s %-20s %s\n" "MinIO (应用)"   "localhost:9000/9001"  "对象存储 API/控制台"
+printf "%-25s %-20s %s\n" "文件存储 (应用)"  "本地磁盘"            "${LILI_STORAGE_DIR:-E:/ai_knowledge-base/docker/data/files}"
 printf "%-25s %-20s %s\n" "Redis"          "localhost:6379"       "缓存"
 printf "%-25s %-20s %s\n" "Elasticsearch"  "localhost:9200"       "全文检索"
 printf "%-25s %-20s %s\n" "Kibana"         "http://localhost:5601" "ES 可视化"

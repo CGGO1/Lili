@@ -101,6 +101,14 @@ public class HybridChunkRetrievalService {
     private int rerankerTopN;
 
     /**
+     * 证据相关性闸门阈值（ragent 风格 minRerankScore）。
+     * <p>仅当 rerank 精排实际生效时生效：rerank 分数低于该值的候选块将被直接丢弃，
+     * 避免用无关块参与作答，提升回答可信度。{@code <= 0} 表示关闭（保持现有行为）。</p>
+     */
+    @Value("${lili.rag.retrieval.min-rerank-score:-1.0}")
+    private double minRerankScore;
+
+    /**
      * 主构造函数（Spring 注入），使用默认邻居窗口。
      */
     @Autowired
@@ -236,6 +244,8 @@ public class HybridChunkRetrievalService {
         // reranker 精排（可选）：在 RRF 融合结果之上用 bge-reranker-v2-m3 做二次相关性排序；
         // 失败时（reranker 未启用 / 服务不可用 / 调用异常）自动降级为原有 RRF 排序。
         List<RetrievalCandidate> orderedCandidates = sortedCandidates;
+        Map<RetrievalCandidate, Double> rerankScoreByCandidate = Map.of();
+        boolean rerankApplied = false;
         if (rerankerEnabled && documentReranker != null && !sortedCandidates.isEmpty()) {
             try {
                 List<String> candidateTexts = sortedCandidates.stream()
@@ -244,7 +254,7 @@ public class HybridChunkRetrievalService {
                 Map<Integer, Double> rerankScores = documentReranker.rerank(
                         normalizedQuestion, candidateTexts, Math.min(rerankerTopN, sortedCandidates.size()));
                 if (rerankScores != null && !rerankScores.isEmpty()) {
-                    final Map<RetrievalCandidate, Double> scoreByCandidate = new LinkedHashMap<>();
+                    Map<RetrievalCandidate, Double> scoreByCandidate = new LinkedHashMap<>();
                     for (int i = 0; i < sortedCandidates.size(); i++) {
                         scoreByCandidate.put(sortedCandidates.get(i), rerankScores.getOrDefault(i, -1D));
                     }
@@ -255,11 +265,27 @@ public class HybridChunkRetrievalService {
                                     .thenComparing(Comparator.comparingDouble(RetrievalCandidate::rankingScore).reversed())
                                     .thenComparing(RetrievalCandidate::chunkId))
                             .toList();
+                    rerankScoreByCandidate = scoreByCandidate;
+                    rerankApplied = true;
                     log.info("rerank 精排已应用: groupId={}, candidates={}", validGroupId, orderedCandidates.size());
                 }
             } catch (RuntimeException ex) {
                 log.warn("rerank 调用失败，降级使用 RRF 排序: groupId={}, reason={}", validGroupId, ex.getMessage());
             }
+        }
+
+        // 证据相关性闸门（ragent 风格 minRerankScore）：rerank 已生效且阈值 > 0 时，
+        // 丢弃 rerank 分数低于阈值的候选块，避免用无关块作答，提升回答可信度。
+        if (rerankApplied && minRerankScore > 0D) {
+            // rerankScoreByCandidate 在上方 try 块内被重新赋值，对 lambda 而言不是“有效 final”。
+            // 在此快照到 final 局部，语义不变。
+            final Map<RetrievalCandidate, Double> rerankScores = rerankScoreByCandidate;
+            int before = orderedCandidates.size();
+            orderedCandidates = orderedCandidates.stream()
+                    .filter(candidate -> rerankScores.getOrDefault(candidate, -1D) >= minRerankScore)
+                    .toList();
+            log.info("证据相关性闸门已应用: groupId={}, before={}, after={}, minRerankScore={}",
+                    validGroupId, before, orderedCandidates.size(), minRerankScore);
         }
 
         boolean preferDocumentCoverage = shouldPreferDocumentCoverage(normalizedQuestion);

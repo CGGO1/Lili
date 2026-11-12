@@ -25,14 +25,16 @@ import java.util.List;
 /**
  * 对话模型 Bean 配置。
  * <p>
- * 系统同时接入两个 OpenAI 兼容端点：
+ * 系统只接入智谱开放平台的免费模型，两个 OpenAI 兼容端点：
  * <ul>
- *   <li>{@code openAiChatModel}：主对话模型（DeepSeek），{@code @Primary}，由
- *       {@code spring.ai.openai.*} 配置驱动，等价于 Spring AI 的 OpenAiChatAutoConfiguration；
- *       由于要新增第二个 {@link OpenAiChatModel} Bean，已显式排除自动配置以避免注入歧义。</li>
- *   <li>{@code glmVisionChatModel}：智谱免费视觉模型（GLM-4.6V-Flash），由
+ *   <li>{@code openAiChatModel}：主对话模型 GLM-4.7-Flash（免费文本），{@code @Primary}，由
+ *       {@code spring.ai.openai.*} 配置驱动；由于要新增第二个 {@link OpenAiChatModel} Bean，
+ *       已显式排除自动配置以避免注入歧义。</li>
+ *   <li>{@code glmVisionChatModel}：智谱免费视觉模型 GLM-4.6V-Flash，由
  *       {@code lili.chat.vision.*} 配置驱动，用于图片/多模态理解。</li>
  * </ul>
+ * 两个 Bean 都用 {@link RateLimitFallbackChatModel} 包装：免费模型高峰期常返回 429，
+ * 在重试窗口内自动退避重试，业务侧无需感知。
  * </p>
  */
 @Configuration
@@ -43,14 +45,18 @@ import java.util.List;
 })
 public class ChatModelConfiguration {
 
+    /** 免费模型限流(429)后的重试窗口与间隔（毫秒），与视觉模型配置保持一致 */
+    private static final long RATE_LIMIT_RETRY_TIMEOUT_MS = 180_000L;
+    private static final long RATE_LIMIT_RETRY_BACKOFF_MS = 2_000L;
+
     /**
-     * 主对话模型（DeepSeek），复刻 Spring AI OpenAI Chat 自动配置的构造逻辑。
+     * 主对话模型（智谱 GLM-4.7-Flash，免费），复刻 Spring AI OpenAI Chat 自动配置的构造逻辑。
      * 标记 {@code @Primary}，使未显式指定 {@code @Qualifier} 的 {@code ChatModel}
-     * 注入点（QA 评分、流式客户端、Agent 等）继续使用 DeepSeek。
+     * 注入点（QA 评分、流式客户端、Agent 等）都走这个模型。
      */
     @Bean
     @Primary
-    public OpenAiChatModel openAiChatModel(
+    public ChatModel openAiChatModel(
             OpenAiConnectionProperties connectionProperties,
             OpenAiChatProperties chatProperties,
             ToolCallingManager toolCallingManager,
@@ -75,13 +81,16 @@ public class ChatModelConfiguration {
                 .webClientBuilder(webClientBuilderProvider.getIfAvailable(WebClient::builder))
                 .responseErrorHandler(responseErrorHandler)
                 .build();
-        return OpenAiChatModel.builder()
+        OpenAiChatModel primaryChatModel = OpenAiChatModel.builder()
                 .openAiApi(openAiApi)
                 .defaultOptions(chatProperties.getOptions())
                 .toolCallingManager(toolCallingManager)
                 .retryTemplate(retryTemplate)
                 .observationRegistry(observationRegistry)
                 .build();
+        // 智谱免费模型高峰期频繁返回 429，统一由限流重试包装器兜底
+        return new RateLimitFallbackChatModel(
+                List.of(primaryChatModel), RATE_LIMIT_RETRY_TIMEOUT_MS, RATE_LIMIT_RETRY_BACKOFF_MS);
     }
 
     /**

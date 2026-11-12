@@ -13,8 +13,7 @@
 | PostgreSQL | `lili-postgres` | `localhost:5432` | 5432 | `lili` | `（见 docker/.env 的 POSTGRES_PASSWORD）` |
 | Milvus | `lili-milvus` | `localhost:19530` (gRPC) | 19530 | 无（无鉴权） | 无 |
 | Milvus WebUI | `lili-milvus` | http://localhost:9091/webui/ | 9091 | 无 | 无 |
-| Milvus 内部 MinIO | `lili-minio-internal` | `localhost:19000` / 控制台 `:19001` | 19000/19001 | `minioadmin` | `（见 docker/.env 的 MINIO_INTERNAL_PASSWORD）` |
-| 应用 MinIO | `lili-minio-app` | `localhost:9000` / 控制台 `:9001` | 9000/9001 | `lili_minio` | `（见 docker/.env 的 APP_MINIO_ROOT_PASSWORD）` |
+| 应用文件存储 | 宿主机本地磁盘 | `docker/data/files`（或 `.env` 的 `LILI_STORAGE_DIR`） | — | 无账号 | 无密码 |
 | Redis | `lili-redis` | `localhost:6379` | 6379 | 无（仅密码） | `（见 docker/.env 的 REDIS_PASSWORD）` |
 | Elasticsearch | `lili-elasticsearch` | http://localhost:9200 | 9200 | 无（xpack 关闭） | 无 |
 | Kibana | `lili-kibana` | http://localhost:5601 | 5601 | 无 | 无 |
@@ -28,7 +27,7 @@
 | Neo4j | `lili-neo4j` | http://localhost:7474（管理台）/ Bolt `localhost:7687` | 7474/7687 | `neo4j` | `（见 docker/.env 的 NEO4J_PASSWORD，缺省回退 lilineo4j）` |
 
 > **说明**
-> - **Milvus 内部 MinIO**（`19000/19001`）仅供 Milvus standalone 存储向量数据，一般无需人工登录；如需查看 bucket 才用它的账号。
+> - **Milvus 向量数据**为本地磁盘目录（`docker/data/milvus`、`docker/data/etcd`），无控制台、无账号密码。
 > - **Nacos 控制台**默认账号 `nacos/nacos`；`.env` 里的 `NACOS_AUTH_TOKEN` 是服务间鉴权令牌（用于微服务注册鉴权），**不是控制台登录密码**。
 > - **Elasticsearch / Kibana** 已关闭 `xpack.security`，直接访问即可，无需账号。
 > - **TEI / Prometheus / Nginx** 均不鉴权，通过地址直接调用或打开网页。
@@ -38,7 +37,7 @@
 
 ## 一之补、监控中心与知识图谱（应用内可视化）
 
-docker 里的基础设施（PG / Milvus / Redis / ES / RabbitMQ / Nacos / TEI / MinIO）以及向量库、知识图谱的
+docker 里的基础设施（PG / Milvus / Redis / ES / RabbitMQ / Nacos / TEI）以及向量库、知识图谱的
 **使用结果现在统一在应用前端可见**，无需逐个登录各中间件管理台：
 
 - **菜单「中间件监控」**（`/app/admin/monitor/infrastructure`）：实时探活各中间件，展示状态(UP/DOWN/DEGRADED)、
@@ -82,21 +81,16 @@ docker 里的基础设施（PG / Milvus / Redis / ES / RabbitMQ / Nacos / TEI / 
 - **Attu（官方 GUI，替代方案）**
   若另起 Attu 容器，连接地址填 `http://localhost:19530`，同样无密码。
 
-### 3. MinIO（对象存储，两个实例）
+### 3. 本地文件存储（业务文件 + 向量数据）
 
-应用文件存储使用 **应用 MinIO**；Milvus 用 **内部 MinIO**。
+全栈只使用本地磁盘：**没有控制台、没有账号密码、不需要额外客户端工具**。
 
-- **应用 MinIO 控制台**（推荐日常使用）
-  浏览器打开 http://localhost:9001
-  登录：`lili_minio` / `（见 docker/.env 的 APP_MINIO_ROOT_PASSWORD）`
-  API 地址：`localhost:9000`（后端 `application` 配置中的 `minio.endpoint` 指向此）
-- **内部 MinIO 控制台**（仅供 Milvus，一般不登录）
-  浏览器打开 http://localhost:19001
-  登录：`minioadmin` / `（见 docker/.env 的 MINIO_INTERNAL_PASSWORD）`
-- **命令行（mc）**
-  ```bash
-  mc alias set lili-app http://localhost:9000 lili_minio （见 docker/.env 的 APP_MINIO_ROOT_PASSWORD）
-  ```
+- **业务文件目录**：默认 `E:/ai_knowledge-base/docker/data/files`，可用环境变量 `LILI_STORAGE_DIR` 覆盖。
+  布局为 `<root>/<bucket>/<objectKey>`，桶名由 `LILI_STORAGE_BUCKET` 决定（默认 `lili-rag-documents`）。
+  前端通过后端 `GET /api/files/{bucket}/**` 代理读取，不直接暴露磁盘。所有微服务须指向同一目录。
+- **Milvus 向量数据**：`docker/data/milvus/data/`（向量/segment），etcd 元数据在 `docker/data/etcd/`。
+  两者都是普通文件夹，可直接备份；可用 `LILI_MILVUS_DATA_DIR` / `LILI_ETCD_DATA_DIR` 改成绝对路径。
+  Milvus 由 `COMMON_STORAGETYPE=local` 直接读写这些目录。
 
 ### 4. Redis（缓存）
 
@@ -185,13 +179,9 @@ docker 里的基础设施（PG / Milvus / Redis / ES / RabbitMQ / Nacos / TEI / 
 
 | 名称 | 值 | 用途 |
 | --- | --- | --- |
-| `ZHIPU_API_KEY` | `（见环境变量 ZHIPU_API_KEY）` | 后端 Spring Boot 调用智谱 GLM 对话/视觉模型（`glm-4.7` / `glm-4.6v-flash`） |
-| `DEEPSEEK_API_KEY` | `（见环境变量 DEEPSEEK_API_KEY）` | **遗留变量**：运行时不再使用；仅 `qa-eval` 评测脚本当作 LLM 裁判 |
-| `DEEPSEEK_BASE_URL` | `https://api.deepseek.com/v1` | 遗留变量（评测脚本默认端点） |
-| `DEEPSEEK_MODEL` | `deepseek-v4-flash` | 遗留变量（评测脚本默认裁判模型） |
-| `DEEPSEEK_EMBEDDING_MODEL` | `deepseek-embedding` | 遗留变量（实际向量化走本地 TEI bge-m3） |
+| `ZHIPU_API_KEY` | `（见环境变量 ZHIPU_API_KEY）` | 后端与 `qa-eval` 评测脚本共用，调用智谱免费模型 `glm-4.7-flash` / `glm-4.6v-flash` |
 
-> 这些属于第三方 API Key，不在 Docker 内登录，但和上面的账号密码一起存于 `.env`，请妥善保管，勿提交到公开仓库。当前对话模型为智谱 GLM（`ZHIPU_API_KEY`），DeepSeek 变量仅用于评测等辅助链路。
+> 这些属于第三方 API Key，不在 Docker 内登录，但和上面的账号密码一起存于 `.env`，请妥善保管，勿提交到公开仓库。全部云端模型均为智谱免费档，不产生 token 费用；免费模型高峰期可能返回 429，服务已内置限流重试。
 
 ---
 
@@ -207,7 +197,7 @@ bash init-once.sh
 docker compose up -d
 
 # 仅启动基础服务
-docker compose up -d postgresql redis rabbitmq app-minio
+docker compose up -d postgresql redis rabbitmq
 
 # 查看状态
 docker compose ps
@@ -241,6 +231,6 @@ docker compose down -v
 ## 六、安全提醒
 
 1. 本文档含真实生产级密码，**勿提交到公开/外部 Git 仓库**。`.env` 已在 `docker/.gitignore` 中忽略，但本 Markdown 文档若随仓库推送需注意。
-2. 公网暴露前务必修改所有默认密码，尤其是 PostgreSQL、Redis、RabbitMQ、Grafana、MinIO、Nacos。
+2. 公网暴露前务必修改所有默认密码，尤其是 PostgreSQL、Redis、RabbitMQ、Grafana、Nacos；同时限制本地数据目录（`docker/data`、业务文件目录）的访问权限。
 3. Elasticsearch / Kibana / Prometheus / TEI 当前无鉴权，仅限内网或经 Nginx + 认证后暴露。
-4. `DEEPSEEK_API_KEY` 等同账号凭证，泄露会产生费用，发现泄露立即在 DeepSeek 平台重置。
+4. `ZHIPU_API_KEY` 等同账号凭证，免费模型不产生 token 费用，但仍应立即在智谱平台重置泄露的 Key。

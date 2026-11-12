@@ -36,11 +36,11 @@ public record AssistantChatRequest(
         @Positive(message = "groupId 非法")
         Long groupId,
         /**
-         * 对话模型 ID，可选；不传时使用后端默认模型（deepseek-v4-flash）
+         * 对话模型 ID，可选；不传时使用后端默认模型（glm-4.7-flash）
          */
         String model,
         /**
-         * 用户上传的图片地址列表（MinIO 代理 URL 或 base64 data URL）
+         * 用户上传的图片地址列表（/api/files 代理 URL 或 base64 data URL）
          * <p>选填；上传图片时后端会自动路由到视觉模型并附带图片内容。
          * 与 message 至少需提供其一，二者可同时提供。</p>
          */

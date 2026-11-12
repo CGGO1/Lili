@@ -92,10 +92,6 @@
             <groupId>com.lili</groupId>
             <artifactId>lili-engine</artifactId>
         </dependency>
-        <dependency>
-            <groupId>io.minio</groupId>
-            <artifactId>minio</artifactId>
-        </dependency>
     </dependencies>
 
     <build>

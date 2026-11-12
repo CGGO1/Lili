@@ -6,9 +6,9 @@
 # lili-ingestion-service.yaml 的同名键会覆盖这里的值。
 #
 # 职责：chunks / vectors 属主 —— 文档解析、切分、向量化、双路索引写入与清理。
-# 依赖组件：PostgreSQL、Redis、RabbitMQ（消费摄入任务）、MinIO（读原文件）、
+# 依赖组件：PostgreSQL、Redis、RabbitMQ（消费摄入任务）、本地文件存储（读原文件）、
 #           Elasticsearch（倒排索引）、Milvus（向量库）、TEI bge-m3（向量化）。
-# 不依赖：DeepSeek 对话模型 —— 见下方 spring.ai.model.chat=none。
+# 不依赖：智谱 GLM 对话模型 —— 见下方 spring.ai.model.chat=none。
 # ==========================================================
 
 server:
@@ -117,11 +117,10 @@ lili:
       model: BAAI/bge-m3
 
 storage:
-  minio:
-    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-    access-key: ${MINIO_ACCESS_KEY:lili_minio}
-    secret-key: ${MINIO_SECRET_KEY:}
-    bucket: ${MINIO_BUCKET:lili-rag-documents}
+  local:
+    # 所有微服务必须指向同一个目录（同一台机器共享磁盘）；默认项目内 E 盘数据目录
+    root-dir: ${LILI_STORAGE_DIR:E:/ai_knowledge-base/docker/data/files}
+    bucket: ${LILI_STORAGE_BUCKET:lili-rag-documents}
 
 elasticsearch:
   host: ${ES_HOST:localhost}

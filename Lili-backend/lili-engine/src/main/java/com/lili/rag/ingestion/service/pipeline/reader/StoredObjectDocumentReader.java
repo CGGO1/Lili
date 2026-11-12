@@ -27,17 +27,17 @@ import java.util.Map;
  *     <li>构建 {@link Document} 对象，附带元数据（groupId、documentId、fileName、source）</li>
  * </ol>
  *
- * <p>source 字段使用 {@code minio://bucket/objectKey} 格式标识文档来源。
+ * <p>source 字段使用 {@code storage://bucket/objectKey} 格式标识文档来源。
  *
  * @author Lili-RAG Team
  * @since 1.0.0
  */
 public class StoredObjectDocumentReader implements DocumentReader {
 
-    /** MinIO 来源前缀，用于构建文档的 source 元数据 */
-    private static final String MINIO_SOURCE_PREFIX = "minio://";
+    /** 来源前缀，用于构建文档的 source 元数据 */
+    private static final String STORAGE_SOURCE_PREFIX = "storage://";
 
-    /** 对象存储服务，用于从 MinIO 下载文件 */
+    /** 文件存储服务，用于读取原始文件 */
     private final ObjectStorageService storageService;
 
     /** 解析器工厂，根据文件扩展名获取对应的文档解析器 */
@@ -138,7 +138,7 @@ public class StoredObjectDocumentReader implements DocumentReader {
         metadata.put("groupId", documentEntity.getGroupId());
         metadata.put("documentId", documentEntity.getId());
         metadata.put("fileName", documentEntity.getFileName());
-        metadata.put("source", MINIO_SOURCE_PREFIX + bucket + "/" + objectKey);
+        metadata.put("source", STORAGE_SOURCE_PREFIX + bucket + "/" + objectKey);
         return metadata;
     }
 }

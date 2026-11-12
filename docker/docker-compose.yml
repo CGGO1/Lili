@@ -1,8 +1,9 @@
 # ============================================================
 #  Lili AI Knowledge Base — 基础设施 Docker Compose
-#  技术栈: Milvus + bge-m3 + SpringAI + PostgreSQL + MinIO
+#  技术栈: Milvus(本地磁盘存储) + bge-m3 + SpringAI + PostgreSQL + 本地文件存储
+#         业务文件与向量数据均落本地磁盘，全栈无对象存储服务
 #         + ES + Redis + bge-reranker-v2-m3 + Micrometer
-#         + Prometheus + Grafana + DeepSeek API
+#         + Prometheus + Grafana + 智谱 GLM 免费模型 API
 #         + SpringBoot + SpringCloud + MyBatis-Plus
 #         + RabbitMQ + Nacos + Nginx
 #
@@ -49,7 +50,8 @@ services:
           memory: 2G
 
   # ==================== 向量数据库 ====================
-  # Milvus standalone (内含 etcd + 内部 MinIO)
+  # Milvus standalone：COMMON_STORAGETYPE=local，向量/segment 文件直接写本地磁盘，
+  # 数据全部写本地磁盘；etcd 仅存放元数据（独立容器）。
   milvus-standalone:
     # 版本锁定：与 milvus-sdk-java 2.5.8 对齐，避免 latest 漂移导致兼容性问题；
     # 已有部署如需保持其他版本，可在 .env 中设置 MILVUS_IMAGE
@@ -61,23 +63,17 @@ services:
       - seccomp:unconfined
     environment:
       ETCD_ENDPOINTS: etcd:2379
-      ETCD_DATA_DIR: /var/lib/milvus/etcd
-      MINIO_ADDRESS: minio:9000
-      # 对齐 lili-minio-internal 的 root 凭证（由 docker/.env 的 MINIO_INTERNAL_USER/PASSWORD 提供）。
-      # 缺失时 Milvus 用默认 minioadmin/minioadmin 连内部 MinIO，导致 bucket 鉴权签名失败、
-      # querynode/datanode/proxy/streamingnode 卡在 StandBy，集群永不健康。
-      MINIO_ACCESS_KEY_ID: ${MINIO_INTERNAL_USER:-minioadmin}
-      MINIO_SECRET_ACCESS_KEY: ${MINIO_INTERNAL_PASSWORD:?MINIO_INTERNAL_PASSWORD 必须在 docker/.env 中设置}
-      COMMON_STORAGETYPE: remote
+      # 本地磁盘存储：向量/segment 文件写入 LOCALSTORAGE_PATH，不使用任何对象存储
+      COMMON_STORAGETYPE: local
+      LOCALSTORAGE_PATH: /var/lib/milvus/data/
     ports:
       - "127.0.0.1:${MILVUS_PORT:-19530}:19530"   # gRPC
       - "127.0.0.1:${MILVUS_METRICS_PORT:-9091}:9091"  # metrics
     volumes:
-      - milvus-data:/var/lib/milvus
+      # 向量/segment 数据：宿主机可见目录（默认 docker/data/milvus），可用 LILI_MILVUS_DATA_DIR 覆盖
+      - ${LILI_MILVUS_DATA_DIR:-./data/milvus}:/var/lib/milvus
     depends_on:
       etcd:
-        condition: service_healthy
-      minio:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9091/healthz"]
@@ -102,7 +98,8 @@ services:
       ETCD_QUOTA_BACKEND_BYTES: "4294967296"
       ETCD_SNAPSHOT_COUNT: "50000"
     volumes:
-      - milvus-data:/etcd
+      # 元数据目录：与向量数据一起放在 docker/data 下，可用 LILI_ETCD_DATA_DIR 覆盖
+      - ${LILI_ETCD_DATA_DIR:-./data/etcd}:/etcd
     command: >
       etcd
       -advertise-client-urls=http://0.0.0.0:2379
@@ -117,55 +114,11 @@ services:
     networks:
       - lili-net
 
-  minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
-    container_name: lili-minio-internal
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: ${MINIO_INTERNAL_USER:-minioadmin}
-      MINIO_ROOT_PASSWORD: ${MINIO_INTERNAL_PASSWORD:?MINIO_INTERNAL_PASSWORD 必须在 docker/.env 中设置}
-    ports:
-      - "127.0.0.1:${MINIO_INTERNAL_API:-19000}:9000"
-      - "127.0.0.1:${MINIO_INTERNAL_CONSOLE:-19001}:9001"
-    volumes:
-      - milvus-data:/minio_data
-    command: minio server /minio_data --console-address ":9001"
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks:
-      - lili-net
-
-  # ==================== 应用对象存储 (独立于 Milvus 内部) ====================
-
-  app-minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-20Z
-    container_name: lili-minio-app
-    restart: unless-stopped
-    environment:
-      MINIO_ROOT_USER: ${APP_MINIO_ROOT_USER:-lili_minio}
-      MINIO_ROOT_PASSWORD: ${APP_MINIO_ROOT_PASSWORD:?APP_MINIO_ROOT_PASSWORD 必须在 docker/.env 中设置}
-    ports:
-      - "127.0.0.1:${APP_MINIO_API:-9000}:9000"
-      - "127.0.0.1:${APP_MINIO_CONSOLE:-9001}:9001"
-    volumes:
-      - minio-data:/data
-    command: minio server /data --console-address ":9001"
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
-    networks:
-      - lili-net
-    deploy:
-      resources:
-        limits:
-          memory: 512M
+  # ==================== 应用文件存储 ====================
+  # 业务文件（文档原文件 / 头像 / 聊天媒体）保存在宿主机本地磁盘，不启动任何对象存储容器。
+  # 目录由后端各服务的 storage.local.root-dir 决定（默认 E:/ai_knowledge-base/docker/data/files），
+  # 所有微服务必须指向同一目录；见 docker/.env 的 LILI_STORAGE_DIR。
+  # Milvus 的向量数据同样走本地磁盘（见上方 milvus-standalone 的 LOCALSTORAGE_PATH）。
 
   # ==================== 缓存 ====================
 
@@ -521,8 +474,6 @@ networks:
 
 volumes:
   postgres-data:
-  milvus-data:
-  minio-data:
   redis-data:
   rabbitmq-data:
   nacos-logs:

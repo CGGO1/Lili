@@ -41,7 +41,8 @@ public class TxtDocumentParser implements DocumentParser {
             "js", "jsx", "mjs", "cjs", "ts", "tsx", "java", "kt", "kts",
             "py", "rb", "php", "go", "rs", "c", "cpp", "cc", "h", "hpp",
             "cs", "sh", "bash", "zsh", "bat", "cmd", "ps1", "pl", "pm",
-            "swift", "r", "m", "mm", "vue", "svelte", "dart", "scala", "groovy"
+            "swift", "r", "m", "mm", "vue", "svelte", "dart", "scala", "groovy",
+            "svg"
     );
 
     /**

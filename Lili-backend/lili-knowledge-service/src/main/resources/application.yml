@@ -6,7 +6,7 @@
 # 的同名键会覆盖这里的值。
 #
 # 职责：documents 表属主 —— 文档元数据、分片上传、权限、删除编排。
-# 依赖组件：PostgreSQL、Redis、RabbitMQ（发布摄入任务）、MinIO（原文件）。
+# 依赖组件：PostgreSQL、Redis、RabbitMQ（发布摄入任务）、本地文件存储（原文件）。
 # 不依赖：Elasticsearch、Milvus、大模型 —— 切片与向量的清理通过
 #         IngestionChunkClient(Feign) 委托给 lili-ingestion-service。
 # ==========================================================
@@ -86,11 +86,10 @@ lili:
       refresh-cookie-secure: ${LILI_RAG_REFRESH_COOKIE_SECURE:false}
 
 storage:
-  minio:
-    endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
-    access-key: ${MINIO_ACCESS_KEY:lili_minio}
-    secret-key: ${MINIO_SECRET_KEY:}
-    bucket: ${MINIO_BUCKET:lili-rag-documents}
+  local:
+    # 所有微服务必须指向同一个目录（同一台机器共享磁盘）；默认项目内 E 盘数据目录
+    root-dir: ${LILI_STORAGE_DIR:E:/ai_knowledge-base/docker/data/files}
+    bucket: ${LILI_STORAGE_BUCKET:lili-rag-documents}
 
 document:
   upload:

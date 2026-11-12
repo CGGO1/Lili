@@ -66,13 +66,13 @@ lili:
       password: ${NEO4J_PASSWORD:lilineo4j}
       database: ${NEO4J_DATABASE:neo4j}
 
-  # 知识图谱 LLM 抽取（智谱 GLM，复用 ZHIPU_API_KEY）
+  # 知识图谱 LLM 抽取（智谱免费 GLM-4.7-Flash，复用 ZHIPU_API_KEY）
   graph:
     llm:
       enabled: ${GRAPH_LLM_ENABLED:true}
       base-url: ${GRAPH_LLM_BASE_URL:https://open.bigmodel.cn/api/paas}
       api-key: ${ZHIPU_API_KEY:}
-      model: ${GRAPH_LLM_MODEL:glm-4.7}
+      model: ${GRAPH_LLM_MODEL:glm-4.7-flash}
 
 feign:
   circuitbreaker:

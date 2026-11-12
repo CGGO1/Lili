@@ -63,7 +63,7 @@ public class RateLimitFallbackChatModel implements ChatModel {
                     break;
                 }
                 long backoff = Math.min(retryBackoffMs, remaining);
-                log.warn("视觉模型 {} 触发限流(429)，{}ms 后重试，剩余 {}ms，候选模型 {}",
+                log.warn("模型 {} 触发限流(429)，{}ms 后重试，剩余 {}ms，候选模型 {}",
                         modelName(candidate), backoff, remaining,
                         candidates.stream().map(RateLimitFallbackChatModel::modelName).toList());
                 sleep(backoff);
@@ -71,7 +71,7 @@ public class RateLimitFallbackChatModel implements ChatModel {
             }
         }
         throw new RateLimitExhaustedException(
-                "视觉模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试", lastRateLimitError);
+                "模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试", lastRateLimitError);
     }
 
     @Override
@@ -87,7 +87,7 @@ public class RateLimitFallbackChatModel implements ChatModel {
     private Flux<ChatResponse> streamWithCandidates(int index, long deadline, Prompt prompt) {
         if (System.currentTimeMillis() >= deadline) {
             return Flux.error(new RateLimitExhaustedException(
-                    "视觉模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试"));
+                    "模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试"));
         }
         ChatModel candidate = candidates.get(index % candidates.size());
         return Flux.defer(() -> candidate.stream(prompt)).onErrorResume(error -> {
@@ -95,10 +95,10 @@ public class RateLimitFallbackChatModel implements ChatModel {
                 long remaining = deadline - System.currentTimeMillis();
                 if (remaining <= 0) {
                     return Flux.error(new RateLimitExhaustedException(
-                            "视觉模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试", error));
+                            "模型在 " + (retryTimeoutMs / 1000) + " 秒内持续限流(429)，请稍后重试", error));
                 }
                 long backoff = Math.min(retryBackoffMs, remaining);
-                log.warn("视觉模型 {} 流式调用触发限流(429)，{}ms 后重试，剩余 {}ms，候选模型 {}",
+                log.warn("模型 {} 流式调用触发限流(429)，{}ms 后重试，剩余 {}ms，候选模型 {}",
                         modelName(candidate), backoff, remaining,
                         candidates.stream().map(RateLimitFallbackChatModel::modelName).toList());
                 return Mono.delay(Duration.ofMillis(backoff))
@@ -142,7 +142,10 @@ public class RateLimitFallbackChatModel implements ChatModel {
             return false;
         }
         String lower = message.toLowerCase();
-        return lower.contains("429") || lower.contains("too many requests") || lower.contains("rate limit");
+        // 智谱免费档限流返回 HTTP 429 + 中文提示（错误码 1305），一并识别
+        return lower.contains("429") || lower.contains("too many requests")
+                || lower.contains("rate limit") || lower.contains("访问量过大")
+                || lower.contains("请稍后再试") || lower.contains("1305");
     }
 
     private static String modelName(ChatModel model) {
@@ -163,7 +166,7 @@ public class RateLimitFallbackChatModel implements ChatModel {
     }
 
     /**
-     * 全部候选视觉模型均限流时抛出，业务侧可按普通模型错误处理。
+     * 全部候选模型均限流时抛出，业务侧可按普通模型错误处理。
      */
     public static class RateLimitExhaustedException extends RuntimeException {
         public RateLimitExhaustedException(String message, Throwable cause) {

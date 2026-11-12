@@ -18,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
  * </p>
  * <p>
  * <b>为什么不用自动配置：</b>Spring AI 的 OpenAi Embedding 自动配置会使用
- * {@code spring.ai.openai.base-url}（此处指向 DeepSeek），与 embedding 所需的 TEI 地址冲突。
+ * {@code spring.ai.openai.base-url}（此处指向智谱 GLM），与 embedding 所需的 TEI 地址冲突。
  * 因此 application.yml 中已排除 {@code OpenAiEmbeddingAutoConfiguration}，改由本配置显式创建 Bean。
  * </p>
  * <p>

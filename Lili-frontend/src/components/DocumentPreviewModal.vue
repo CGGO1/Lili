@@ -1,11 +1,18 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch, defineAsyncComponent, onBeforeUnmount } from 'vue'
+import type { PDFDocumentProxy } from 'pdfjs-dist'
 import hljs from 'highlight.js'
 import 'highlight.js/styles/github.css'
 import * as XLSX from 'xlsx'
 import { fetchDocumentPreview, downloadDocument, type DocumentItem } from '@/api/document'
 import { extractApiError } from '@/api/http'
 import { renderMarkdownSafe } from '@/utils/markdown'
+import { csvToMarkdown } from '@/utils/csvToMarkdown'
+import { loadPdfDocument } from '@/utils/pdfLoader'
+import '@js-preview/excel/lib/index.css'
+
+// PDF 组件按需异步加载（含 pdfjs-dist），不拖累首屏
+const PdfPage = defineAsyncComponent(() => import('./PdfPage.vue'))
 
 const props = defineProps<{
   visible: boolean
@@ -24,6 +31,23 @@ const textContent = ref('')
 const codeHtml = ref('')
 const pdfUrl = ref('')
 const imageUrl = ref('')
+
+// PDF（pdf.js 画布渲染）
+const isPdf = ref(false)
+const pdfDoc = ref<PDFDocumentProxy | null>(null)
+const pdfPageCount = ref(0)
+const pdfWidth = ref(0)
+const pdfContainerRef = ref<HTMLElement | null>(null)
+let pdfResizeObserver: ResizeObserver | null = null
+
+// DOCX（docx-preview 真实 HTML）
+const isDocx = ref(false)
+const docxContainer = ref<HTMLElement | null>(null)
+
+// XLSX/XLS（@js-preview/excel 真表格，失败时回退 SheetJS）
+const isXlsx = ref(false)
+const xlsxContainer = ref<HTMLElement | null>(null)
+let xlsxPreviewer: { destroy: () => void } | null = null
 
 const normalizedFileExt = computed(() => {
   const ext = props.document?.fileExt?.toLowerCase() ?? ''
@@ -51,6 +75,8 @@ watch(
     htmlContent.value = ''
     textContent.value = ''
     codeHtml.value = ''
+    // 复位各预览态与资源
+    resetPreviews()
     revokeImageUrl()
     revokePdfUrl()
 
@@ -59,21 +85,37 @@ watch(
 
       if (ext === 'pdf') {
         const blob = await downloadDocument(doc.documentId, doc.groupId)
-        pdfUrl.value = URL.createObjectURL(blob)
+        await loadPdf(blob)
       } else if (isImageExt(ext)) {
         // 图片直接取原文件二进制展示，绕过后端文本解析（图片无文本可喂）
         const blob = await downloadDocument(doc.documentId, doc.groupId)
         imageUrl.value = URL.createObjectURL(blob)
-      } else if (ext === 'md' || ext === 'markdown' || ext === 'docx' || ext === 'doc') {
+      } else if (ext === 'docx') {
+        // 借鉴 ragent：Word 文档走 docx-preview 客户端渲染真实 HTML（保留排版/表格/样式），
+        // 不再把后端纯文本解析结果当 Markdown 渲染（旧逻辑会丢失所有格式）。
+        const blob = await downloadDocument(doc.documentId, doc.groupId)
+        isDocx.value = true
+        await nextTick()
+        await renderDocxWithPreview(blob)
+      } else if (ext === 'xlsx' || ext === 'xls') {
+        // 借鉴 ragent：xlsx/xls 用 @js-preview/excel（exceljs + x-data-spreadsheet）渲染真表格，
+        // 保留多 sheet 页签、合并单元格与单元格样式；失败回退 SheetJS HTML 表格。
+        const blob = await downloadDocument(doc.documentId, doc.groupId)
+        isXlsx.value = true
+        await nextTick()
+        await renderXlsxWithExcel(blob)
+      } else if (ext === 'csv' || ext === 'tsv') {
+        // 借鉴 ragent：CSV/TSV 转为 Markdown 表格渲染，而非纯文本
+        const blob = await downloadDocument(doc.documentId, doc.groupId)
+        const text = await blob.text()
+        const md = csvToMarkdown(text, ext === 'tsv' ? '\t' : ',')
+        htmlContent.value = await renderDocumentMarkdown(md)
+      } else if (ext === 'md' || ext === 'markdown' || ext === 'doc' || ext === 'txt') {
         const preview = await fetchDocumentPreview(doc.documentId, doc.groupId)
         const mdText = preview.previewText || '*(\u6682\u65e0\u5185\u5bb9)*'
         htmlContent.value = await renderDocumentMarkdown(mdText)
-      } else if (ext === 'xlsx' || ext === 'xls') {
-        // 前端用 SheetJS 直接解析原始文件渲染表格，避免大表转 markdown 后 marked 渲染卡顿
-        const blob = await downloadDocument(doc.documentId, doc.groupId)
-        const buffer = await blob.arrayBuffer()
-        htmlContent.value = renderXlsxWithSheetJS(new Uint8Array(buffer))
       } else if (ext === 'pptx' || ext === 'ppt') {
+        // PPT 走后端文本卡片（ragent 不预览 PPT，此处保留 Lili 既有能力）
         const preview = await fetchDocumentPreview(doc.documentId, doc.groupId)
         const mdText = preview.previewText || ''
         htmlContent.value = mdText ? renderPptxCards(mdText) : '<p>(\u6682\u65e0\u5185\u5bb9)</p>'
@@ -90,9 +132,31 @@ watch(
   },
 )
 
+// 复位所有预览态与第三方实例（避免样式/worker 残留）
+function resetPreviews() {
+  isPdf.value = false
+  isDocx.value = false
+  isXlsx.value = false
+  if (pdfDoc.value) {
+    pdfDoc.value.destroy().catch(() => undefined)
+    pdfDoc.value = null
+  }
+  pdfPageCount.value = 0
+  pdfResizeObserver?.disconnect()
+  pdfResizeObserver = null
+  try {
+    xlsxPreviewer?.destroy()
+  } catch {
+    /* noop */
+  }
+  xlsxPreviewer = null
+  if (docxContainer.value) docxContainer.value.innerHTML = ''
+}
+
 function close() {
   revokeImageUrl()
   revokePdfUrl()
+  resetPreviews()
   emit('update:visible', false)
 }
 
@@ -109,13 +173,93 @@ function revokeImageUrl() {
 }
 
 function isImageExt(ext: string): boolean {
-  return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'].includes(ext)
+  return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'svg'].includes(ext)
+}
+
+// PDF：pdf.js 自行绘制到 canvas（借鉴 ragent 的 PdfPreview）
+async function loadPdf(blob: Blob) {
+  const data = await blob.arrayBuffer()
+  const pdf = await loadPdfDocument(data)
+  if (!pdf) return
+  pdfDoc.value = pdf
+  pdfPageCount.value = pdf.numPages
+  isPdf.value = true
+  await nextTick()
+  const container = pdfContainerRef.value
+  if (container) {
+    pdfWidth.value = container.clientWidth || 600
+    pdfResizeObserver?.disconnect()
+    pdfResizeObserver = new ResizeObserver(() => {
+      if (pdfContainerRef.value) pdfWidth.value = pdfContainerRef.value.clientWidth
+    })
+    pdfResizeObserver.observe(container)
+  }
 }
 
 // docx/md 渲染：docx 解析产出的图片占位 ![#](位置占位) 转为文字提示，避免破图
 function renderDocumentMarkdown(md: string): string {
   const cleaned = md.replace(/!\[图片-(\d+)\]\(位置占位\)/g, '【图片 $1】')
   return renderMarkdownSafe(cleaned)
+}
+
+// DOCX 预览：基于 docx-preview 在客户端把 .docx 二进制渲染为真实 HTML（保留表格/样式/分页），
+// 与 ragent 的 DocxPreview 思路一致；采用动态 import 做按需加载，避免拖累首屏体积。
+// 失败时回退到后端纯文本预览，保证可用性。
+async function renderDocxWithPreview(blob: Blob) {
+  const container = docxContainer.value
+  if (!container) return
+  container.innerHTML = ''
+  try {
+    const { renderAsync } = await import('docx-preview')
+    await renderAsync(blob, container, container, {
+      className: 'docx',
+      inWrapper: true,
+      breakPages: true,
+      // 不套用 A4 固定宽高：正文按弹窗宽度排版，短文档不会撑出整页空白
+      ignoreWidth: true,
+      ignoreHeight: true,
+      renderHeaders: true,
+      renderFooters: true,
+      renderFootnotes: true,
+      renderEndnotes: true,
+      useBase64URL: true,
+    })
+  } catch (err) {
+    console.warn('[DocumentPreview] docx-preview 渲染失败，回退纯文本预览', err)
+    const doc = props.document
+    if (!doc) return
+    const preview = await fetchDocumentPreview(doc.documentId, doc.groupId)
+    isDocx.value = false
+    htmlContent.value = await renderDocumentMarkdown(preview.previewText || '*(\u6682\u65e0\u5185\u5bb9)*')
+  }
+}
+
+// XLSX/XLS 预览：@js-preview/excel 渲染真表格（多 sheet / 合并单元格 / 单元格样式），
+// 借鉴 ragent 的 SpreadsheetPreview；失败时回退到既有 SheetJS HTML 表格。
+async function renderXlsxWithExcel(blob: Blob) {
+  const container = xlsxContainer.value
+  if (!container) return
+  container.replaceChildren()
+  let bytes: Uint8Array | null = null
+  try {
+    const buffer = await blob.arrayBuffer()
+    bytes = new Uint8Array(buffer)
+    const mod = await import('@js-preview/excel')
+    xlsxPreviewer = mod.default.init(container)
+    await xlsxPreviewer.preview(bytes)
+  } catch (err) {
+    console.warn('[DocumentPreview] @js-preview/excel 渲染失败，回退 SheetJS', err)
+    try {
+      xlsxPreviewer?.destroy()
+    } catch {
+      /* noop */
+    }
+    xlsxPreviewer = null
+    if (bytes) {
+      isXlsx.value = false
+      htmlContent.value = renderXlsxWithSheetJS(bytes)
+    }
+  }
 }
 
 // 扩展名 → highlight.js 语言名映射（代码/文本类预览高亮）
@@ -153,7 +297,7 @@ function highlightCode(text: string, ext: string): string {
   }
 }
 
-// xlsx/xls 预览：前端用 SheetJS 直接解析原始文件渲染表格，避免大表转 markdown 后 marked 渲染卡顿。
+// xlsx/xls 预览：SheetJS 解析原始文件渲染表格（@js-preview/excel 失败时的回退方案）。
 // 内容与 RAG 切片同源（同为抽取单元格文本），仅渲染器不同。超过阈值行数截断以保性能。
 function renderXlsxWithSheetJS(data: Uint8Array): string {
   try {
@@ -230,10 +374,12 @@ function fileTypeLabel(ext: string | null): string {
     case 'md':
     case 'markdown': return 'Markdown'
     case 'txt': return '\u6587\u672c\u6587\u4ef6'
+    case 'doc':
     case 'docx': return 'Word \u6587\u6863'
     case 'xlsx':
     case 'xls': return 'Excel \u8868\u683c'
-    case 'pptx': return 'PPT \u6f14\u793a'
+    case 'pptx':
+    case 'ppt': return 'PPT \u6f14\u793a'
     case 'csv':
     case 'tsv': return 'CSV \u6570\u636e'
     case 'json':
@@ -264,7 +410,8 @@ function fileTypeLabel(ext: string | null): string {
     case 'png':
     case 'gif':
     case 'bmp':
-    case 'webp': return '\u56fe\u7247'
+    case 'webp':
+    case 'svg': return '\u56fe\u7247'
     default: return '\u6587\u6863'
   }
 }
@@ -297,6 +444,10 @@ function formatDateTime(value: string): string {
     minute: '2-digit',
   })
 }
+
+onBeforeUnmount(() => {
+  resetPreviews()
+})
 </script>
 
 <template>
@@ -389,8 +540,22 @@ function formatDateTime(value: string): string {
         <img :src="imageUrl" class="preview-image__img" alt="文档图片预览" />
       </div>
 
-      <div v-else-if="pdfUrl" class="preview-pdf">
-        <iframe :src="pdfUrl" class="pdf-frame" frameborder="0"></iframe>
+      <div v-else-if="isPdf" ref="pdfContainerRef" class="preview-pdf-js">
+        <PdfPage
+          v-for="n in pdfPageCount"
+          :key="n"
+          :pdf="pdfDoc"
+          :page-number="n"
+          :width="pdfWidth"
+        />
+      </div>
+
+      <div v-else-if="isDocx" class="preview-docx">
+        <div ref="docxContainer" class="docx-render-container"></div>
+      </div>
+
+      <div v-else-if="isXlsx" class="preview-xlsx">
+        <div ref="xlsxContainer" class="xlsx-preview-container"></div>
       </div>
 
       <div v-else-if="htmlContent" class="preview-markdown-wrapper">
@@ -546,12 +711,6 @@ function formatDateTime(value: string): string {
   to { transform: rotate(360deg); }
 }
 
-.preview-pdf {
-  width: 100%;
-  height: 100%;
-  padding: 18px;
-}
-
 .preview-image {
   display: flex;
   align-items: center;
@@ -572,12 +731,42 @@ function formatDateTime(value: string): string {
   box-shadow: var(--shadow-sm);
 }
 
-.pdf-frame {
-  width: 100%;
+/* ── PDF（pdf.js 画布）── */
+.preview-pdf-js {
   height: 100%;
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-sm);
+  overflow-y: auto;
+  padding: 18px;
+  background: #e9eef5;
+}
+
+/* ── docx（docx-preview 渲染的真实 HTML）── */
+.preview-docx {
+  height: 100%;
+  overflow: auto;
+  padding: 18px;
+  background: #eef2f7;
+}
+
+.docx-render-container {
+  min-height: 100%;
+}
+
+.docx-render-container .docx-wrapper {
+  margin: 0 auto;
   background: var(--surface-white);
+  box-shadow: var(--shadow-sm);
+}
+
+/* ── xlsx（@js-preview/excel 真表格）── */
+.preview-xlsx {
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-white);
+}
+
+.xlsx-preview-container {
+  height: 100%;
+  width: 100%;
 }
 
 .preview-text,
@@ -609,35 +798,6 @@ function formatDateTime(value: string): string {
 
 .preview-markdown {
   padding: 34px clamp(24px, 4vw, 48px) 54px;
-}
-
-@media (max-width: 720px) {
-  .reader-header {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 14px;
-  }
-
-  .reader-actions {
-    align-self: flex-end;
-  }
-
-  .reader-title {
-    white-space: normal;
-  }
-
-  .reader-body {
-    height: 78vh;
-  }
-
-  .preview-text,
-  .preview-markdown-wrapper {
-    padding: 18px 12px 32px;
-  }
-
-  .preview-markdown {
-    padding: 24px 18px 36px;
-  }
 }
 </style>
 
@@ -873,7 +1033,7 @@ function formatDateTime(value: string): string {
   font-size: 0.82em;
 }
 
-/* ── xlsx 电子表格式预览 ── */
+/* ── xlsx 电子表格式预览（SheetJS 回退） ── */
 .preview-markdown .xlsx-wrap {
   overflow-x: auto;
   margin: 1.4em 0;

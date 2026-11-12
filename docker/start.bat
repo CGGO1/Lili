@@ -222,7 +222,7 @@ echo   前端应用            http://localhost               主入口 (通过 
 echo   Nacos 控制台        http://localhost:8848/nacos    注册中心 / 配置中心
 echo   Grafana 监控        http://localhost:3000          监控看板
 echo   RabbitMQ 管理       http://localhost:15672         消息队列面板
-echo   MinIO 控制台        http://localhost:9001          对象存储
+echo   文件存储            本地磁盘                       E:\ai_knowledge-base\docker\data\files（或 .env 的 LILI_STORAGE_DIR）
 echo   Kibana              http://localhost:5601          ES 可视化
 echo   Prometheus          http://localhost:9090          指标采集
 echo   Milvus WebUI        http://localhost:9091/webui/   向量库管理
@@ -234,7 +234,7 @@ echo     前端管理员:     见 .env / 部署文档（首次登录后立即修
 echo     Nacos:          nacos / nacos
 echo     Grafana:        admin / GRAFANA_PASSWORD（见 .env）
 echo     RabbitMQ:       %RABBITMQ_USER% / %RABBITMQ_PASSWORD%（见 .env）
-echo     MinIO:          %APP_MINIO_ROOT_USER% / %APP_MINIO_ROOT_PASSWORD%（见 .env）
+echo     文件存储:      本地磁盘，无账号（目录见上方访问地址）
 echo.
 echo [OK] 所有服务已启动完成！
 echo     查看日志:  docker compose logs -f ^<service-name^>

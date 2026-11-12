@@ -9,6 +9,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +26,9 @@ import java.util.Map;
  */
 @Service
 public class InfrastructureMonitorServiceImpl implements InfrastructureMonitorService {
+
+    /** 与业务服务、application.yml 保持一致的默认文件存储根目录 */
+    private static final String DEFAULT_STORAGE_DIR = "E:/ai_knowledge-base/docker/data/files";
 
     private final JdbcTemplate jdbcTemplate;
     private final RedisConnectionFactory redisConnectionFactory;
@@ -49,8 +55,8 @@ public class InfrastructureMonitorServiceImpl implements InfrastructureMonitorSe
         result.add(probeNacos());
         result.add(probeTei("tei-embedding", "TEI Embedding (bge-m3)", props.getTei().get("embedding")));
         result.add(probeTei("tei-reranker", "TEI Reranker (bge-reranker)", props.getTei().get("reranker")));
-        result.add(probeMinio("minio-app", "应用 MinIO", props.getMinio().get("app")));
-        result.add(probeMinio("minio-internal", "Milvus 内部 MinIO", props.getMinio().get("internal")));
+        result.add(probeLocalStorage());
+        result.add(probeMilvus());
         return result;
     }
 
@@ -184,13 +190,40 @@ public class InfrastructureMonitorServiceImpl implements InfrastructureMonitorSe
         return b.build();
     }
 
-    private InfrastructureComponentVO probeMinio(String key, String name, String baseUrl) {
-        var b = InfrastructureComponentVO.builder(key, name, "object-storage", baseUrl);
-        if (baseUrl == null) { return b.status("DOWN").message("未配置地址").build(); }
+    /**
+     * 探活本地文件存储目录：自动创建、检查可写，并上报剩余空间。
+     * 目录与业务服务保持一致（默认 {@code E:/ai_knowledge-base/docker/data/files}）。
+     */
+    private InfrastructureComponentVO probeLocalStorage() {
+        String configured = props.getLocalStorageDir();
+        Path dir = (configured == null || configured.isBlank()
+                ? Paths.get(DEFAULT_STORAGE_DIR)
+                : Paths.get(configured.trim())).toAbsolutePath().normalize();
+        var b = InfrastructureComponentVO.builder("local-storage", "本地文件存储",
+                "object-storage", dir.toString());
+        long start = System.nanoTime();
+        try {
+            Files.createDirectories(dir);
+            if (!Files.isDirectory(dir) || !Files.isWritable(dir)) {
+                throw new IllegalStateException("目录不可写");
+            }
+            b.latencyMs((System.nanoTime() - start) / 1_000_000)
+                    .status("UP")
+                    .metric("usable-space-gb", dir.toFile().getUsableSpace() / (1024 * 1024 * 1024));
+        } catch (Exception e) {
+            b.status("DOWN").latencyMs((System.nanoTime() - start) / 1_000_000).message(e.getMessage());
+        }
+        return b.build();
+    }
+
+    /** 探活 Milvus 向量库（本地磁盘存储模式）的 /healthz。 */
+    private InfrastructureComponentVO probeMilvus() {
+        String baseUrl = "http://" + props.getMilvus().getHost() + ":" + props.getMilvus().getMetricsPort();
+        var b = InfrastructureComponentVO.builder("milvus", "Milvus 向量库（本地存储）", "vector", baseUrl);
         long start = System.nanoTime();
         try {
             org.springframework.http.ResponseEntity<Void> resp = restTemplate.exchange(
-                    baseUrl + "/minio/health/live", org.springframework.http.HttpMethod.GET, null, Void.class);
+                    baseUrl + "/healthz", org.springframework.http.HttpMethod.GET, null, Void.class);
             b.latencyMs((System.nanoTime() - start) / 1_000_000);
             b.status(resp.getStatusCode().is2xxSuccessful() ? "UP" : "DOWN")
                     .metric("health", resp.getStatusCode().value());

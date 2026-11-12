@@ -54,7 +54,7 @@ public class LlmGraphExtractor {
             @Value("${lili.graph.llm.enabled:true}") boolean enabled,
             @Value("${lili.graph.llm.base-url:https://open.bigmodel.cn/api/paas}") String baseUrl,
             @Value("${lili.graph.llm.api-key:${ZHIPU_API_KEY:}}") String apiKey,
-            @Value("${lili.graph.llm.model:glm-4.7}") String model) {
+            @Value("${lili.graph.llm.model:glm-4.7-flash}") String model) {
         // LLM 抽取大文档可能耗时 10~60s，读取超时放宽到 2 分钟，连接超时保持 10s
         this.restTemplate = builder
                 .setConnectTimeout(Duration.ofSeconds(10))

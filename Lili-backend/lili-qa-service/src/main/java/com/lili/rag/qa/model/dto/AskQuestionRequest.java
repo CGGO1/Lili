@@ -31,11 +31,11 @@ public class AskQuestionRequest {
     @Size(max = 2000, message = "问题长度不能超过 2000")
     private String question;
 
-    /** 对话模型 ID，可选；不传时使用后端默认模型（deepseek-v4-flash） */
+    /** 对话模型 ID，可选；不传时使用后端默认模型（glm-4.7-flash） */
     private String model;
 
     /**
-     * 用户上传的图片地址列表（MinIO 代理 URL 或 base64 data URL），可选。
+     * 用户上传的图片地址列表（/api/files 代理 URL 或 base64 data URL），可选。
      * <p>携带后后端会切换视觉模型并附带图片内容理解。最多 8 张。</p>
      */
     @Size(max = 8, message = "最多上传 8 张图片")

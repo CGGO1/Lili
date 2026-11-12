@@ -6,20 +6,19 @@ import java.util.List;
 /**
  * 对象存储服务契约接口，定义了统一的文件级 CRUD 操作。
  * <p>
- * 调用方只需依赖此接口，无需关心底层存储实现（MinIO、S3、本地文件系统等）。
+ * 调用方只需依赖此接口，无需关心底层存储实现（本地文件系统、S3 等）。
  * 接口设计遵循「存储桶（Bucket）+ 对象键（ObjectKey）」的扁平命名模型，
- * 适配绝大多数对象存储产品。
+ * 本地实现把 bucket 映射为一级目录、objectKey 映射为其下的相对路径。
  *
  * @author Lili-RAG Team
- * @see MinioStorageService         基于 MinIO 的生产级实现
- * @see MissingObjectStorageService 未配置存储时的降级占位实现
+ * @see LocalFileStorageService 默认的本地磁盘实现
  */
 public interface ObjectStorageService {
 
     /**
      * 获取默认存储桶名称。
      * <p>
-     * 桶名由配置决定（如 {@code storage.minio.bucket}），未配置时回退为 {@code "lili-rag-documents"}。
+     * 桶名由配置 {@code storage.local.bucket} 决定，未配置时回退为 {@code "lili-rag-documents"}。
      *
      * @return 默认桶名，不会为 {@code null}
      */
@@ -77,17 +76,17 @@ public interface ObjectStorageService {
     void deleteObject(String bucket, String objectKey);
 
     /**
-     * 生成对象的预签名下载 URL（带时效），供外部服务直接拉取文件。
+     * 生成对象的下载 URL，供前端或外部服务读取文件。
      * <p>
-     * 返回的 URL 自带签名查询参数，可在不暴露存储凭证的前提下被外部服务以 HTTP GET 拉取，
-     * 常用于「服务端转 PDF 预览」场景：预览服务拿到该 URL 后即可下载原文件并转换。
-     * URL 的 host 取自 {@code storage.minio.endpoint} 配置，需保证对预览服务可达。
+     * 本地存储实现返回后端文件代理接口的相对地址 {@code /api/files/{bucket}/{objectKey}}，
+     * 由该接口负责鉴权与响应输出；此模式不带签名、{@code expiryMinutes} 不生效。
+     * 若换回 S3 兼容存储，实现可返回真正的带时效预签名 URL，调用方无需改动。
      *
      * @param bucket          存储桶名称（不能为空）
      * @param objectKey       对象键 / 文件路径（不能为空）
-     * @param expiryMinutes   链接有效期（分钟），超时后失效
-     * @return 可直接用于 HTTP GET 下载的预签名 URL（含签名与过期参数）
-     * @throws com.lili.rag.common.exception.BusinessException 生成失败时抛出（如对象不存在、网络异常）
+     * @param expiryMinutes   链接有效期（分钟），仅对象存储实现生效
+     * @return 可用于 HTTP GET 下载的 URL
+     * @throws com.lili.rag.common.exception.BusinessException 参数或路径非法时抛出
      */
     String getPresignedObjectUrl(String bucket, String objectKey, int expiryMinutes);
 }

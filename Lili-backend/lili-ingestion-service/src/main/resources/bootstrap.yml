@@ -10,7 +10,7 @@
 # 配置分层（group 统一为 LILI_GROUP）：
 #   lili-common.yaml      所有服务共享：Redis / RabbitMQ / JWT / Actuator
 #   lili-datasource.yaml  需要数据库的服务共享：PostgreSQL + MyBatis-Plus
-#   lili-ai.yaml          需要模型能力的服务共享：DeepSeek / bge-m3 / bge-reranker / Milvus
+#   lili-ai.yaml          需要模型能力的服务共享：智谱 GLM（免费）/ bge-m3 / bge-reranker / Milvus
 #   lili-ingestion-service.yaml   本服务私有配置（dataId 默认取 spring.application.name）
 # ==========================================================
 spring:

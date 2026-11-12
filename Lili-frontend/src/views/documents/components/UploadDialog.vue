@@ -29,8 +29,9 @@ const selectedGroupId = ref<number | null>(props.groupId)
 const defaultPermission = ref<'SELF' | 'ADMINS' | 'ALL'>('SELF')
 
 // 与后端 DocumentUploadService.SUPPORTED_EXTENSIONS 保持一致
+// 借鉴 ragent 的上传格式白名单：补齐 .doc（旧版 Word）与 .svg（矢量图，可当文本入库）
 const allowedExts = [
-  '.txt', '.md', '.markdown', '.pdf', '.docx',
+  '.txt', '.md', '.markdown', '.pdf', '.doc', '.docx',
   '.csv', '.tsv', '.json', '.xml', '.html', '.htm', '.log',
   '.yaml', '.yml', '.toml', '.properties', '.conf', '.config', '.ini', '.cfg',
   '.sql', '.css', '.scss', '.less',
@@ -38,7 +39,7 @@ const allowedExts = [
   '.py', '.rb', '.php', '.go', '.rs', '.c', '.cpp', '.cc', '.h', '.hpp',
   '.cs', '.sh', '.bash', '.zsh', '.bat', '.cmd', '.ps1', '.pl', '.pm',
   '.swift', '.r', '.m', '.mm', '.vue', '.svelte', '.dart', '.scala', '.groovy',
-  '.xlsx', '.xls', '.pptx',
+  '.xlsx', '.xls', '.pptx', '.svg',
 ]
 const MAX_FILE_SIZE = 256 * 1024 * 1024
 const CHUNKED_THRESHOLD = 10 * 1024 * 1024
@@ -281,7 +282,7 @@ function formatSize(bytes: number): string {
             <strong>点击选择文件</strong>
             <span>或将文件拖拽到此处</span>
           </p>
-          <p class="upload-dialog__zone-hint">支持 文本 · 代码 · 配置 · PDF · Word · Excel · PPT，最大 256 MB</p>
+          <p class="upload-dialog__zone-hint">支持 文本 · 代码 · 配置 · PDF · Word · Excel · CSV · PPT · SVG，最大 256 MB</p>
         </template>
         <template v-else>
           <div class="upload-dialog__file-icon">
@@ -302,13 +303,13 @@ function formatSize(bytes: number): string {
         </template>
       </div>
 
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept=".txt,.md,.pdf,.docx,.csv,.json,.xml,.html,.yaml,.yml,.log,.sql,.css,.js,.ts,.java,.py,.go,.php,.sh,.vue,.properties,.toml,.ini,.conf,.xlsx,.xls,.pptx"
-        class="upload-dialog__file-input"
-        @change="onFilePicked"
-      />
+        <input
+          ref="fileInputRef"
+          type="file"
+          accept=".pdf,.md,.markdown,.doc,.docx,.txt,.xlsx,.xls,.csv,.svg"
+          class="upload-dialog__file-input"
+          @change="onFilePicked"
+        />
 
       <!-- Progress -->
       <div v-if="isUploading || success" class="upload-dialog__progress">

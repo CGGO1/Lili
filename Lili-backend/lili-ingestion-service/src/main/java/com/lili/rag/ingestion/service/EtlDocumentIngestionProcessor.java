@@ -28,7 +28,7 @@ import java.util.List;
  * <ol>
  *     <li><b>查找文档</b> —— 根据 documentId 和 groupId 从数据库查询文档实体</li>
  *     <li><b>文档读取（Extract）</b> —— 通过 {@link StoredObjectDocumentReader}
- *         从 MinIO 下载文件并解析为 Spring AI Document</li>
+ *         从本地文件存储读取文件并解析为 Spring AI Document</li>
  *     <li><b>文本清洗（Transform）</b> —— 通过 {@link TextCleanupTransformer}
  *         去除空行、特殊字符等噪音</li>
  *     <li><b>预览文本落库</b> —— 合并清洗后文本的前 {@value #PREVIEW_MAX_LENGTH} 个字符

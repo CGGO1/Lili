@@ -16,17 +16,16 @@ public class LlmCostCalculatorImpl implements LlmCostCalculator {
      */
     private final Map<String, BigDecimal[]> modelPricing = new ConcurrentHashMap<>();
 
-    // 每千 token 默认费率
-    private static final BigDecimal DEFAULT_INPUT_PRICE = new BigDecimal("0.0008");
-    private static final BigDecimal DEFAULT_OUTPUT_PRICE = new BigDecimal("0.002");
+    // 全部云端模型均为智谱免费档，默认费率为 0
+    private static final BigDecimal DEFAULT_INPUT_PRICE = BigDecimal.ZERO;
+    private static final BigDecimal DEFAULT_OUTPUT_PRICE = BigDecimal.ZERO;
     private static final BigDecimal THOUSAND = new BigDecimal("1000");
 
     public LlmCostCalculatorImpl() {
         // 初始化默认费率（可后续通过配置文件或数据库加载）
-        // 智谱免费视觉模型，费用为 0
-        modelPricing.put("glm-4.6v-flash", new BigDecimal[]{
-                BigDecimal.ZERO, BigDecimal.ZERO
-        });
+        // 智谱免费文本/视觉模型，费用为 0
+        modelPricing.put("glm-4.7-flash", new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
+        modelPricing.put("glm-4.6v-flash", new BigDecimal[]{BigDecimal.ZERO, BigDecimal.ZERO});
     }
 
     @Override

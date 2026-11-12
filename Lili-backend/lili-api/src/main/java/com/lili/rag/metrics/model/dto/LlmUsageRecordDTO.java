@@ -57,6 +57,6 @@ public class LlmUsageRecordDTO {
     /** 错误信息，调用失败时记录 */
     private String errorMessage;
 
-    /** 模型名称，如 deepseek-v4-flash */
+    /** 模型名称，如 glm-4.7-flash */
     private String modelName;
 }

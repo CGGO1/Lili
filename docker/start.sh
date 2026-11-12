@@ -48,7 +48,7 @@ log_ok "Docker 引擎运行中"
 if [ ! -f .env ]; then
     log_warn ".env 不存在，从 .env.example 复制..."
     cp .env.example .env
-    log_warn "请编辑 .env 填入实际配置（尤其是 DEEPSEEK_API_KEY）后重新运行"
+    log_warn "请编辑 .env 填入实际配置（尤其是 ZHIPU_API_KEY）后重新运行"
     exit 1
 fi
 log_ok ".env 配置文件已存在"
@@ -208,7 +208,7 @@ printf "%-22s %-28s %s\n" "前端应用"           "http://localhost"           
 printf "%-22s %-28s %s\n" "Nacos 控制台"       "http://localhost:8848/nacos"   "注册中心 / 配置中心"
 printf "%-22s %-28s %s\n" "Grafana 监控"       "http://localhost:3000"         "监控看板"
 printf "%-22s %-28s %s\n" "RabbitMQ 管理"      "http://localhost:15672"        "消息队列面板"
-printf "%-22s %-28s %s\n" "MinIO 控制台"       "http://localhost:9001"         "对象存储"
+printf "%-22s %-28s %s\n" "文件存储"           "本地磁盘"                      "${LILI_STORAGE_DIR:-E:/ai_knowledge-base/docker/data/files}"
 printf "%-22s %-28s %s\n" "Kibana"             "http://localhost:5601"         "ES 可视化"
 printf "%-22s %-28s %s\n" "Prometheus"         "http://localhost:9090"         "指标采集"
 printf "%-22s %-28s %s\n" "Milvus WebUI"       "http://localhost:9091/webui/"  "向量库管理"
@@ -220,7 +220,7 @@ echo "  前端管理员:     见 .env / 部署文档（首次登录后立即修�
 echo "  Nacos:          ${NACOS_USERNAME:-nacos} / ${NACOS_PASSWORD:-nacos}"
 echo "  Grafana:        admin / \$GRAFANA_PASSWORD（见 .env）"
 echo "  RabbitMQ:       ${RABBITMQ_USER:-lili} / \$RABBITMQ_PASSWORD（见 .env）"
-echo "  MinIO:          ${APP_MINIO_ROOT_USER:-lili_minio} / ${APP_MINIO_ROOT_PASSWORD:-***}"
+echo "  文件存储:      本地磁盘，无账号（目录见上方访问地址）"
 echo ""
 echo -e "${GREEN}所有服务已启动完成！${NC}"
 echo "  查看日志:  docker compose logs -f <service-name>"

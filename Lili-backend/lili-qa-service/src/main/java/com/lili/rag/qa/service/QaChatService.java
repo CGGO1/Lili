@@ -77,7 +77,7 @@ public class QaChatService {
         /**
          * 构建带动态模型选项的 {@link OpenAiChatOptions}。
          *
-         * <p>Chat 走 DeepSeek OpenAI 兼容端点（https://api.deepseek.com/v1）。本地模型（bge-m3 /
+         * <p>Chat 走智谱免费模型 GLM-4.7-Flash（open.bigmodel.cn）。本地模型（bge-m3 /
          * bge-reranker）走 TEI，不需要 key。OpenAI 兼容模式下
          * <strong>无需</strong>显式开启 multiModel 开关：图片会由 Spring AI 自动序列化为
          * OpenAI 标准的 {@code image_url} content part 随消息一起发送。</p>
@@ -89,7 +89,7 @@ public class QaChatService {
                 if (model == null || model.isBlank()) return null;
                 return OpenAiChatOptions.builder()
                         .model(model.trim())
-                        // 关闭思考链：部分模型（如 GLM-4.7）默认先长篇推理再回答，禁用后直接输出、响应更快
+                        // 关闭思考链：部分模型（如 GLM-4.7-Flash）默认先长篇推理再回答，禁用后直接输出、响应更快
                         .extraBody(Map.of("thinking", Map.of("type", "disabled")))
                         .build();
         }

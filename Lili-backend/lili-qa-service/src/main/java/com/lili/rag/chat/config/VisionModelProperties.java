@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * 视觉（多模态）模型连接配置，前缀 {@code lili.chat.vision}。
  * <p>
  * 用于接入智谱开放平台的免费视觉模型 GLM-4.6V-Flash（OpenAI 兼容协议）。
- * 独立于 DeepSeek 主对话模型，拥有自己的 endpoint 与 API Key。
+ * 独立于主对话模型，拥有自己的 completions path（共用同一把 ZHIPU_API_KEY）。
  * </p>
  */
 @ConfigurationProperties(prefix = "lili.chat.vision")

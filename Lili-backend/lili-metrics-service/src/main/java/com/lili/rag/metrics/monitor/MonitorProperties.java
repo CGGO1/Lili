@@ -25,8 +25,8 @@ public class MonitorProperties {
     private Endpoint nacos = new Endpoint("http://localhost:8848");
     private Map<String, String> tei = defaultMap("embedding", "http://localhost:8081",
             "reranker", "http://localhost:8082");
-    private Map<String, String> minio = defaultMap("app", "http://localhost:9000",
-            "internal", "http://localhost:19000");
+    /** 本地文件存储根目录，留空则用 E:/ai_knowledge-base/docker/data/files（需与业务服务一致） */
+    private String localStorageDir = "";
     private Milvus milvus = new Milvus();
 
     public record Endpoint(String url) {}
@@ -46,10 +46,14 @@ public class MonitorProperties {
     public static class Milvus {
         private String host = "localhost";
         private int port = 19530;
+        /** /healthz 探活端口（metrics 端口），与 gRPC 的 19530 不同 */
+        private int metricsPort = 9091;
         public String getHost() { return host; }
         public void setHost(String host) { this.host = host; }
         public int getPort() { return port; }
         public void setPort(int port) { this.port = port; }
+        public int getMetricsPort() { return metricsPort; }
+        public void setMetricsPort(int v) { this.metricsPort = v; }
     }
 
     private static Map<String, String> defaultMap(String k1, String v1, String k2, String v2) {
@@ -71,8 +75,8 @@ public class MonitorProperties {
     public void setNacos(Endpoint v) { this.nacos = v; }
     public Map<String, String> getTei() { return tei; }
     public void setTei(Map<String, String> v) { this.tei = v; }
-    public Map<String, String> getMinio() { return minio; }
-    public void setMinio(Map<String, String> v) { this.minio = v; }
+    public String getLocalStorageDir() { return localStorageDir; }
+    public void setLocalStorageDir(String v) { this.localStorageDir = v; }
     public Milvus getMilvus() { return milvus; }
     public void setMilvus(Milvus v) { this.milvus = v; }
 }

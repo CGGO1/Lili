@@ -24,7 +24,7 @@
 
 ## 1. 编排总览
 
-`docker/docker-compose.yml` 编排 **16 个容器**，覆盖：数据库、向量库、全文检索、对象存储、缓存、消息队列、注册/配置中心、AI 推理、监控、图谱、反向代理。
+`docker/docker-compose.yml` 编排 **14 个容器**，覆盖：数据库、向量库、全文检索、缓存、消息队列、注册/配置中心、AI 推理、监控、图谱、反向代理；业务文件与向量数据均存放于宿主机本地目录。
 
 ```text
 对外入口：Nginx :80/:443（唯一暴露 0.0.0.0）
@@ -37,8 +37,8 @@
 | 数据库 | postgresql | lili-postgres | postgres:16-alpine |
 | 向量库 | milvus-standalone | lili-milvus | milvusdb/milvus:latest |
 | | etcd | lili-etcd | quay.io/coreos/etcd:v3.5.19 |
-| | minio（内部） | lili-minio-internal | minio/minio:RELEASE.2024-11-07T00-52-20Z |
-| 对象存储 | app-minio | lili-minio-app | minio/minio:RELEASE.2024-11-07T00-52-20Z |
+| 向量数据 | Milvus 本地磁盘（无容器） | — | — |
+| 文件存储 | 宿主机本地磁盘（无容器） | — | — |
 | 缓存 | redis | lili-redis | redis:7.4-alpine |
 | 全文检索 | elasticsearch | lili-elasticsearch | lili-es-ik:8.17.0（自建） |
 | | kibana | lili-kibana | kibana:8.17.0 |
@@ -87,9 +87,8 @@ docker/
 | PostgreSQL | `POSTGRES_PORT` / `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` | 5432 / lili / 必填 / lili_db | 容器账号密码 |
 | | `DB_PASSWORD` | 必填 | 后端数据源密码（需与 `POSTGRES_PASSWORD` 一致） |
 | Milvus | `MILVUS_PORT` / `MILVUS_METRICS_PORT` | 19530 / 9091 | gRPC / 健康端口 |
-| Milvus 内部 MinIO | `MINIO_INTERNAL_USER` / `MINIO_INTERNAL_PASSWORD` | minioadmin / 必填 | **勿改账号**；凭证必须与 Milvus 环境一致 |
-| 应用 MinIO | `APP_MINIO_API` / `APP_MINIO_CONSOLE` / `APP_MINIO_ROOT_USER` / `APP_MINIO_ROOT_PASSWORD` | 9000 / 9001 / lili_minio / 必填 | 应用文件存储 |
-| | `MINIO_ENDPOINT` / `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` / `MINIO_BUCKET` | http://localhost:9000 / lili_minio / 必填 / lili-rag-documents | 后端连接 MinIO 的凭证（与上面保持一致） |
+| Milvus 本地数据 | `LILI_MILVUS_DATA_DIR` / `LILI_ETCD_DATA_DIR` | 空（`./data/milvus`、`./data/etcd`） | 向量与 etcd 元数据的宿主机目录，可填绝对路径 |
+| 应用文件存储 | `LILI_STORAGE_DIR` / `LILI_STORAGE_BUCKET` | `E:/ai_knowledge-base/docker/data/files` / lili-rag-documents | 后端各微服务必须指向同一目录 |
 | Redis | `REDIS_PORT` / `REDIS_PASSWORD` | 6379 / 必填 | AOF + 256MB LRU |
 | ES/Kibana | `ES_PORT` / `ES_TRANSPORT_PORT` / `KIBANA_PORT` | 9200 / 9300 / 5601 | |
 | RabbitMQ | `RABBITMQ_AMQP_PORT` / `RABBITMQ_MGMT_PORT` / `RABBITMQ_USER` / `RABBITMQ_PASSWORD` | 5672 / 15672 / lili / 必填 | |
@@ -97,8 +96,7 @@ docker/
 | TEI | `TEI_EMBEDDING_PORT` / `TEI_RERANKER_PORT` | 8081 / 8082 | 模型读 `teidata` 卷，无需联网 |
 | 监控 | `PROMETHEUS_PORT` / `GRAFANA_PORT` / `GRAFANA_ADMIN` / `GRAFANA_PASSWORD` | 9090 / 3000 / admin / 必填 | |
 | Nginx | `NGINX_HTTP_PORT` / `NGINX_HTTPS_PORT` | 80 / 443 | |
-| 智谱 | `ZHIPU_API_KEY` | 必填 | 对话/视觉模型 Key（后端注入） |
-| 遗留 DeepSeek | `DEEPSEEK_API_KEY` / `DEEPSEEK_BASE_URL` / `DEEPSEEK_MODEL` | 占位 | 运行时不再使用（qa-eval 评测脚本仍可能读取） |
+| 智谱 | `ZHIPU_API_KEY` | 必填 | 免费模型 `glm-4.7-flash` / `glm-4.6v-flash` 共用（后端注入） |
 | 登录安全 | `LOGIN_MAX_FAILED_ATTEMPTS` / `LOGIN_LOCKOUT_MINUTES` | 5 / 15 | |
 | Cookie 安全 | `LILI_RAG_REFRESH_COOKIE_SECURE` | false | 生产启用 HTTPS 后设为 true，Refresh Token 仅经 HTTPS 传输 |
 | JWT | `LILI_RAG_JWT_SECRET` | 必填 | ≥32 字节，所有服务共用 |
@@ -121,7 +119,7 @@ bash init-once.sh             # 构建 ES+IK → 启动全部 → 导入 Nacos �
 `init-once.sh` 关键点：
 
 - 校验 `teidata` 卷内模型文件是否存在，缺失时提示先执行 `download-models.sh` 并退出（避免 TEI 无限重启）。
-- 分批启动并按依赖等待健康：PG → ES/Kibana → Milvus(etcd+minio) → Nacos → 监控/代理 → TEI。
+- 分批启动并按依赖等待健康：PG → ES/Kibana → Milvus(etcd+本地磁盘) → Nacos → 监控/代理 → TEI。
 - Nacos 健康后自动调用 `import-nacos-configs.sh` 发布 3 份共享配置到 `LILI_GROUP`。
 - 最后逐项功能验证并输出访问地址。
 
@@ -156,8 +154,8 @@ docker compose up -d --force-recreate tei-embedding tei-reranker
 
 ### 5.2 Milvus Standalone（向量库）
 
-- 依赖 etcd（元数据）+ 内部 MinIO（对象存储），三者共享 `milvus-data` 卷。
-- **常见坑**：内部 MinIO 凭证必须与 compose 中 `MINIO_ACCESS_KEY_ID` / `MINIO_SECRET_ACCESS_KEY` 一致，否则 querynode/datanode 卡在 StandBy、集群永不健康。
+- `COMMON_STORAGETYPE=local`：向量/segment 写入 `LOCALSTORAGE_PATH`（默认 `/var/lib/milvus/data/`，宿主目录 `./data/milvus`）；etcd 元数据在 `./data/etcd`。**不依赖任何对象存储服务**。
+- **注意**：向量库为全新空库，需重新摄入文档重建向量；`docker/data` 为持久化目录，直接复制即可备份。
 - 集合 `lili_document_chunks`：1024 维（bge-m3）、IVF_FLAT + COSINE，由 ingestion-service 启动时自动创建（`initialize-schema: true`）。
 - WebUI：http://localhost:9091/webui/。
 
@@ -169,14 +167,18 @@ docker compose up -d --force-recreate tei-embedding tei-reranker
 - 自定义词典需放入 IK 插件目录并重建镜像。
 - Linux 宿主机需 `vm.max_map_count=262144`。
 
-### 5.4 MinIO（两套独立实例）
+### 5.4 应用文件存储（本地磁盘）
 
-| 实例 | 容器 | API/控制台 | 账号 | 用途 |
-| --- | --- | --- | --- | --- |
-| 应用 MinIO | lili-minio-app | 9000 / 9001 | lili_minio | 文档原文件、头像、聊天媒体 |
-| Milvus 内部 MinIO | lili-minio-internal | 19000 / 19001 | minioadmin | Milvus 向量数据 |
+业务文件（文档原文件、头像、聊天媒体）保存在宿主机本地磁盘，**不启动任何对象存储容器**。
+目录由各服务的 `storage.local.root-dir`（环境变量 `LILI_STORAGE_DIR`）决定，默认为 `E:/ai_knowledge-base/docker/data/files`，
+布局为 `<root>/<bucket>/<objectKey>`；**所有微服务必须指向同一目录**（多机部署需换共享磁盘或 S3 兼容存储）。
 
-> 两套凭证必须不同；内部 MinIO 仅供 Milvus，一般不需要人工登录。
+| 实例 | 位置 | 用途 |
+| --- | --- | --- |
+| 应用文件 | 本地磁盘 `docker/data/files` | 文档原文件、头像、聊天媒体 |
+| Milvus 向量数据 | 本地磁盘 `./data/milvus/data/` | 向量 / segment 文件 |
+
+> Milvus 2.5.8 通过 `COMMON_STORAGETYPE=local` 直接写本地磁盘；etcd 仅存元数据，不需要对象存储。
 
 ### 5.5 Redis（缓存 / 限流 / 锁）
 
@@ -227,8 +229,9 @@ docker compose up -d --force-recreate tei-embedding tei-reranker
 | 卷 | 服务 | 内容 | 规模参考 |
 | --- | --- | --- | --- |
 | postgres-data | PG | 业务数据 | 增长 |
-| milvus-data | Milvus+etcd+内部 MinIO | 向量与元数据 | 增长 |
-| minio-data | 应用 MinIO | 原文件/附件 | 增长 |
+| ./data/milvus（bind） | Milvus 本地向量数据 | 向量/segment | 增长 |
+| ./data/etcd（bind） | etcd 元数据 | 集合/段元数据 | 小 |
+| ./data/files | 宿主机（非 Docker 卷） | 业务原文件/附件 | 增长 |
 | redis-data | Redis | AOF | 小 |
 | rabbitmq-data | RabbitMQ | 元数据 | 小 |
 | nacos-data / nacos-logs | Nacos | Derby 配置 | 小 |
@@ -245,8 +248,8 @@ docker compose up -d --force-recreate tei-embedding tei-reranker
 # PG
 docker exec lili-postgres pg_dump -U Lili lili_db > backup_$(date +%Y%m%d).sql
 
-# MinIO
-mc mirror lili-app ./backup/minio/
+# 应用文件（本地磁盘，目录以 LILI_STORAGE_DIR 为准）
+cp -a "./data/files" ./backup/storage/
 
 # Neo4j
 docker exec lili-neo4j cypher-shell -u neo4j -p "$NEO4J_PASSWORD" \
@@ -325,7 +328,7 @@ tei-reranker:
 | TEI 报 `could not communicate with the NVIDIA driver` | GPU 未启用 | 驱动 ≥525；Docker Desktop 开启 GPU；装 nvidia-container-toolkit；`check-gpu.bat` |
 | TEI 无限重启 | 权重缺失 / 网络不可达 HF | `bash download-models.sh` 后 `docker compose up -d --force-recreate tei-*` |
 | TEI 卡等待加载 | 显存不足 / 权重不完整 | 看 `RestartCount` 与日志；`du -sh teidata`；调低 `MAX_BATCH_TOKENS` |
-| Milvus 集群不健康 | 内部 MinIO 凭证不一致 | 核对 `.env` 的 `MINIO_INTERNAL_USER/PASSWORD` |
+| Milvus 集群不健康 | etcd 未就绪或本地数据目录不可写 | 检查 `./data/etcd`、`./data/milvus` 权限，看 `docker logs lili-milvus` |
 | ES 起不来 | `vm.max_map_count` 低 / IK 版本不匹配 | `sysctl -w vm.max_map_count=262144`；IK 必须 8.17.0 |
 | Nacos 登录 403 | 鉴权令牌/账号问题 | 控制台用 `nacos/nacos`；服务端令牌用 `NACOS_AUTH_TOKEN` |
 | 后端连不上中间件 | 换机器后 IP 变了 | 覆盖 `DB_HOST`、`REDIS_HOST` 等环境变量（见《部署文档》10.2） |

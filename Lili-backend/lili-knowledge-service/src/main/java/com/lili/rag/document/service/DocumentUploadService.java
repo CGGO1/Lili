@@ -68,8 +68,12 @@ public class DocumentUploadService {
     /** 上传会话过期时长：24 小时 */
     private static final long SESSION_EXPIRE_HOURS = 24L;
     /** 支持的上传文件格式（与 DocumentParserFactory 保持一致） */
+    // 借鉴 ragent 的上传格式白名单：补齐 .doc（旧版 Word，DocDocumentParser 已支持）
+    // 与 .svg（矢量图，前端以 <img> 预览，后端按纯文本入库，与 xml/html 同策略）。
+    // 注：ragent 还包含 png/jpg/jpeg 等点阵图，但本知识库为文本 RAG、无对应文本解析器，
+    // 故不纳入上传白名单，避免上传后入库失败。
     private static final Set<String> SUPPORTED_EXTENSIONS = Set.of(
-            "txt", "md", "markdown", "pdf", "docx",
+            "txt", "md", "markdown", "pdf", "doc", "docx",
             "csv", "tsv", "json", "xml", "html", "htm", "log",
             "yaml", "yml", "toml", "properties", "conf", "config", "ini", "cfg",
             "sql", "css", "scss", "less",
@@ -77,7 +81,7 @@ public class DocumentUploadService {
             "py", "rb", "php", "go", "rs", "c", "cpp", "cc", "h", "hpp",
             "cs", "sh", "bash", "zsh", "bat", "cmd", "ps1", "pl", "pm",
             "swift", "r", "m", "mm", "vue", "svelte", "dart", "scala", "groovy",
-            "xlsx", "xls", "pptx"
+            "xlsx", "xls", "pptx", "svg"
     );
     /** 上传会话状态：已初始化 */
     private static final String UPLOAD_STATUS_INIT = "INIT";
@@ -847,10 +851,10 @@ public class DocumentUploadService {
     }
 
     /**
-     * 补偿清理因 DB 持久化失败而遗留的 MinIO 分片对象。
+     * 补偿清理因 DB 持久化失败而遗留的本地分片文件。
      *
-     * @param bucket    MinIO 桶名
-     * @param objectKey 分片对象的 MinIO key
+     * @param bucket    存储桶名（本地存储下为一级目录）
+     * @param objectKey 分片文件的相对路径
      */
     private void compensateUploadedChunkObject(String bucket, String objectKey) {
         try {

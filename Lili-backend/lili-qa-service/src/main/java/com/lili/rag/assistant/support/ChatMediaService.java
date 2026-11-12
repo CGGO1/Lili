@@ -22,7 +22,7 @@ import java.util.Locale;
  *
  * <p>Multimodal endpoints need directly accessible media bytes, while the
  * frontend only holds internal proxy URLs (e.g. {@code /api/files/...}).
- * This service reads the bytes from MinIO and hands them to the model as
+ * This service reads the bytes from local file storage and hands them to the model as
  * base64 data URLs, avoiding public-network reachability issues.</p>
  */
 @Service
@@ -79,7 +79,7 @@ public class ChatMediaService {
 
     /**
      * Converts media items to Spring AI {@link Media} objects with the correct
-     * mime type, reading bytes from data URLs or MinIO proxy URLs.
+     * mime type, reading bytes from data URLs or /api/files proxy URLs.
      */
     public List<Media> toMedia(List<ChatMedia> media) {
         List<ChatMedia> normalized = normalize(media);

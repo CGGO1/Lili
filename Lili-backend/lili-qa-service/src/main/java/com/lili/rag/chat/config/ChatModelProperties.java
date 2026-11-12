@@ -11,7 +11,7 @@ import java.util.List;
  * 对话模型配置属性，前缀 {@code lili.chat}。
  * <p>
  * 定义前端可选的对话模型列表和默认模型。
- * 模型 ID 必须与对应模型服务商的命名完全一致（如 DeepSeek / 智谱），
+ * 模型 ID 必须与对应模型服务商的命名完全一致（当前为智谱免费模型），
  * 否则 API 调用会失败或计费异常。
  * </p>
  */
@@ -23,7 +23,7 @@ public class ChatModelProperties {
     /**
      * 默认对话模型 ID（未指定时使用）。
      */
-    private String defaultModel = "deepseek-v4-flash";
+    private String defaultModel = "glm-4.7-flash";
 
     /**
      * 视觉（多模态）模型 ID，用于用户上传图片时的图文理解。
@@ -43,7 +43,7 @@ public class ChatModelProperties {
      */
     @Data
     public static class ModelOption {
-        /** 传给对话模型 API 的模型标识（当前为 DeepSeek 模型名） */
+        /** 传给对话模型 API 的模型标识（当前为智谱免费模型名） */
         private String id;
         /** 前端下拉框显示名称 */
         private String label;

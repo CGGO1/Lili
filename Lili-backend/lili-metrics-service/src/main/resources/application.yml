@@ -7,7 +7,7 @@
 #
 # 职责：token 用量统计、问答调用计量。
 # 依赖组件：PostgreSQL、Redis、RabbitMQ（消费用量事件）。
-# 不依赖：MinIO、Elasticsearch、Milvus、大模型（POM 中也未引入 lili-engine）。
+# 不依赖：lili-engine、Elasticsearch、Milvus、大模型（仅探活，不读写业务文件）。
 # ==========================================================
 
 server:
@@ -85,12 +85,12 @@ lili:
       tei:
         embedding: http://${TEI_EMBEDDING_HOST:localhost}:${TEI_EMBEDDING_PORT:8081}
         reranker: http://${TEI_RERANKER_HOST:localhost}:${TEI_RERANKER_PORT:8082}
-      minio:
-        app: http://${MINIO_APP_HOST:localhost}:${MINIO_APP_PORT:9000}
-        internal: http://${MINIO_INTERNAL_HOST:localhost}:${MINIO_INTERNAL_PORT:19000}
+      # 应用文件与 Milvus 向量数据均为本地磁盘，无需对象存储探活
+      local-storage-dir: ${LILI_STORAGE_DIR:E:/ai_knowledge-base/docker/data/files}
       milvus:
         host: ${MILVUS_HOST:localhost}
         port: ${MILVUS_PORT:19530}
+        metrics-port: ${MILVUS_METRICS_PORT:9091}
     auth:
       # 所有服务共用同一把密钥做本地 JWT 校验，避免每个请求回访 identity-service
       jwt-secret: ${LILI_RAG_JWT_SECRET:}
